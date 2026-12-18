@@ -1,0 +1,49 @@
+{
+  "name": "FortressUnderSiege",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$properties": { "StreamingEnabled": false },
+      "Map": { "$className": "Folder" },
+      "Buildings": { "$className": "Folder" },
+      "Enemies": { "$className": "Folder" },
+      "Allies": { "$className": "Folder" }
+    },
+    "Lighting": {
+      "$properties": { "ClockTime": 15, "Brightness": 2.5, "GlobalShadows": true }
+    },
+    "ReplicatedStorage": {
+      "Configs": { "$path": "src/ReplicatedStorage/Configs" },
+      "Shared": { "$path": "src/ReplicatedStorage/Shared" },
+      "Assets": { "$className": "Folder" },
+      "GameState": { "$className": "Folder" },
+      "Remotes": {
+        "$className": "Folder",
+        "PlaceBuilding": { "$className": "RemoteEvent" },
+        "UpgradeBuilding": { "$className": "RemoteEvent" },
+        "SellBuilding": { "$className": "RemoteEvent" },
+        "StartWave": { "$className": "RemoteEvent" },
+        "SelectStage": { "$className": "RemoteEvent" },
+        "UseSkill": { "$className": "RemoteEvent" },
+        "Effect": { "$className": "RemoteEvent" },
+        "Notify": { "$className": "RemoteEvent" }
+      }
+    },
+    "ServerScriptService": { "$path": "src/ServerScriptService" },
+    "StarterGui": {
+      "HUD": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "DisplayOrder": 2 },
+        "HUDController": { "$path": "src/StarterGui/HUD.client.lua" }
+      },
+      "BuildMenu": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "DisplayOrder": 1 },
+        "BuildMenuController": { "$path": "src/StarterGui/BuildMenu.client.lua" }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": { "$path": "src/StarterPlayerScripts" }
+    }
+  }
+}
