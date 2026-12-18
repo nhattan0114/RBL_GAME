@@ -202,12 +202,16 @@ local function merge(...)
 end
 local NIL = {}
 local CLASSES = {
-	DataModel = {}, Workspace = { CurrentCamera = NIL, StreamingEnabled = true }, Lighting = {}, ReplicatedStorage = {}, ServerScriptService = {},
+	DataModel = {}, Workspace = { CurrentCamera = NIL, StreamingEnabled = true }, ReplicatedStorage = {}, ServerScriptService = {},
 	StarterGui = {}, StarterPlayer = {}, StarterPlayerScripts = {}, Folder = {}, RemoteEvent = {}, SoundService = {},
+	Lighting = { ClockTime = 14, Brightness = 2, Ambient = color(), OutdoorAmbient = color() }, Terrain = {},
+	Atmosphere = { Density = 0.3, Offset = 0, Haze = 0, Glare = 0, Color = color() }, BloomEffect = { Intensity = 1, Size = 24, Threshold = 1 },
+	ColorCorrectionEffect = { Contrast = 0, Saturation = 0, Brightness = 0, TintColor = color() }, SunRaysEffect = { Intensity = 0, Spread = 1 },
 	ModuleScript = { Source = "" }, Script = { Source = "" }, LocalScript = { Source = "" },
-	Model = { PrimaryPart = NIL }, Part = merge(BASE_PART, { Shape = false }),
+	Model = { PrimaryPart = NIL }, Part = merge(BASE_PART, { Shape = false }), WedgePart = BASE_PART,
+	SpecialMesh = { MeshType = false, Scale = v3(1, 1, 1) },
 	SpawnLocation = merge(BASE_PART, { Neutral = true, Duration = 10 }),
-	PathfindingModifier = { Label = "", PassThrough = false }, PointLight = { Color = color(), Range = 8, Brightness = 1 },
+	PathfindingModifier = { Label = "", PassThrough = false }, PointLight = { Color = color(), Range = 8, Brightness = 1, Enabled = true },
 	Motor6D = { Part0 = NIL, Part1 = NIL, C0 = CFrame.new(), C1 = CFrame.new() },
 	IntValue = { Value = 0 }, Player = { UserId = 1, DisplayName = "", Character = NIL }, Players = { LocalPlayer = NIL },
 	Camera = { CFrame = CFrame.new(), Focus = CFrame.new(), CameraType = false, ViewportSize = vec2(1280, 720) },
@@ -218,7 +222,8 @@ local CLASSES = {
 	UICorner = { CornerRadius = UDim.new(0, 8) }, UIScale = { Scale = 1 }, UISizeConstraint = { MaxSize = vec2(), MinSize = vec2() },
 	UIListLayout = { Padding = UDim.new(0, 0), SortOrder = false, FillDirection = false, HorizontalAlignment = false, VerticalAlignment = false },
 	Sound = { SoundId = "", Volume = 0.5, PlaybackSpeed = 1, RollOffMaxDistance = 1, RollOffMinDistance = 1 },
-	ParticleEmitter = { Texture = "", Color = false, Size = false, Transparency = false, Lifetime = false, Speed = false, SpreadAngle = false, Enabled = true },
+	ParticleEmitter = { Texture = "", Color = false, Size = false, Transparency = false, Lifetime = false, Speed = false, SpreadAngle = false, Enabled = true,
+		Squash = false, Rate = 20, EmissionDirection = false, Orientation = false },
 	Fire = { Size = 5, Heat = 9, Enabled = true, Color = color() },
 }
 local SIGNALS = {
@@ -326,7 +331,7 @@ function methods.GetDescendants(self)
 end
 function methods.IsA(self, class)
 	local own = state[self].class
-	return own == class or class == "Instance" or (class == "BasePart" and (own == "Part" or own == "SpawnLocation"))
+	return own == class or class == "Instance" or (class == "BasePart" and (own == "Part" or own == "WedgePart" or own == "SpawnLocation"))
 end
 function methods.SetAttribute(self, name, value)
 	local s = state[self]
@@ -376,6 +381,10 @@ function methods.PivotTo(self, target)
 	end
 end
 function methods.Play() end
+function methods.SetMaterialColor(_, material, value) assert(typeof(material) == "EnumItem" and typeof(value) == "Color3") end
+function methods.FillBall(_, center, radius, material)
+	assert(typeof(center) == "Vector3" and type(radius) == "number" and typeof(material) == "EnumItem")
+end
 function methods.Emit(_, n) assert(type(n) == "number") end
 
 ---------------------------------------------------------------- Dịch vụ
@@ -439,6 +448,34 @@ local function buildObstacles(costs)
 	end
 	return blocked
 end
+local function heapPush(heap, node)
+	local i = #heap + 1
+	while i > 1 do
+		local parent = math.floor(i / 2)
+		if heap[parent][1] <= node[1] then break end
+		heap[i] = heap[parent]
+		i = parent
+	end
+	heap[i] = node
+end
+local function heapPop(heap)
+	local top, size = heap[1], #heap
+	local last = heap[size]
+	heap[size] = nil
+	size = size - 1
+	if size > 0 then
+		local i = 1
+		while i * 2 <= size do
+			local child = i * 2
+			if child < size and heap[child + 1][1] < heap[child][1] then child = child + 1 end
+			if heap[child][1] >= last[1] then break end
+			heap[i] = heap[child]
+			i = child
+		end
+		heap[i] = last
+	end
+	return top
+end
 services.PathfindingService = { CreatePath = function(_, params)
 	local path = { Status = Enum.PathStatus.NoPath, points = {} }
 	function path:ComputeAsync(from, to)
@@ -452,9 +489,7 @@ services.PathfindingService = { CreatePath = function(_, params)
 		local dist, prev, done = { [sx * 1000 + sz] = 0 }, {}, {}
 		local open = { { 0, sx, sz } }
 		while #open > 0 do
-			local best = 1
-			for i = 2, #open do if open[i][1] < open[best][1] then best = i end end
-			local node = table.remove(open, best)
+			local node = heapPop(open)
 			local x, z = node[2], node[3]
 			local key = x * 1000 + z
 			if key == goal then break end
@@ -468,7 +503,7 @@ services.PathfindingService = { CreatePath = function(_, params)
 						local d = dist[key] + (dx ~= 0 and dz ~= 0 and 1.414 or 1)
 						if d < (dist[nk] or math.huge) then
 							dist[nk], prev[nk] = d, key
-							table.insert(open, { d + math.max(math.abs(nx - gx), math.abs(nz - gz)), nx, nz })
+							heapPush(open, { d + math.max(math.abs(nx - gx), math.abs(nz - gz)), nx, nz })
 						end
 					end
 				end end
@@ -587,6 +622,7 @@ function Mock.loadPlace(path)
 		end
 	end
 	workspace = game_.Workspace
+	create("Terrain").Parent = workspace
 	local camera = create("Camera")
 	camera.Parent = workspace
 	workspace.CurrentCamera = camera

@@ -12,8 +12,8 @@ local Effects = require(script.Parent.Effects)
 local BuildingServer = {
 	Buildings = {}, -- [id] = bản ghi công trình
 	GridVersion = 0, -- tăng mỗi khi lưới thay đổi, AI dựa vào đây để tính lại đường
-	Destroyed = Signal.new(),
-	-- GameManager gán: trả về true nếu có địch đứng trong vùng sắp xây.
+	Changed = Signal.new(), -- có công trình được xây, nâng cấp hoặc mất đi
+	-- GameManager gán: trả về true nếu có quân đứng trong vùng sắp xây.
 	IsAreaOccupied = function()
 		return false
 	end,
@@ -26,26 +26,85 @@ local function isInteger(value)
 	return type(value) == "number" and value == value and math.abs(value) < 1000 and math.floor(value) == value
 end
 
-local function countOwned(player)
+local function countWhere(key, value)
 	local count = 0
 	for _, building in pairs(BuildingServer.Buildings) do
-		if building.owner == player then
+		if building[key] == value then
 			count = count + 1
 		end
 	end
 	return count
 end
 
-local function applyLevel(building, level)
-	local stats = building.config.levels[level]
+local function applyLevel(building, level, branch)
+	local stats = BuildingConfig.GetStats(building.config, level, branch)
 	building.level = level
+	building.branch = branch
 	building.stats = stats
 	building.maxHealth = stats.health
 	building.health = stats.health
+	building.model:SetAttribute("Branch", branch) -- trước Level: client cần nhánh để tra chỉ số cấp 4
 	building.model:SetAttribute("Level", level)
 	building.model:SetAttribute("MaxHealth", stats.health)
 	building.model:SetAttribute("Health", stats.health)
 	AssetFactory.ApplyLevel(building.model, level)
+end
+
+-- Dựng model cho công trình theo loại hiện tại và gắn thông tin cho client đọc.
+local function createModel(building)
+	local model = ReplicatedStorage.Assets.Buildings[building.type]:Clone()
+	building.model = model
+	model:SetAttribute("BuildingId", building.id)
+	model:SetAttribute("Type", building.type)
+	model:SetAttribute("OwnerId", building.owner and building.owner.UserId or 0)
+	model:SetAttribute("Invested", building.invested)
+	applyLevel(building, 1)
+	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * building.rotation), 0))
+	model.Parent = workspace.Buildings
+end
+
+-- Tạo công trình mà không kiểm tra hay trừ vàng. owner = nil: của chung.
+local function create(owner, typeName, cx, cz, rotation, invested)
+	nextId = nextId + 1
+	local config = BuildingConfig.Types[typeName]
+	local building = {
+		id = nextId,
+		type = typeName,
+		config = config,
+		owner = owner,
+		invested = invested,
+		cells = GridUtil.CellsOf(cx, cz, config.size),
+		position = GridUtil.CenterOf(cx, cz, config.size),
+		rotation = rotation,
+	}
+	createModel(building)
+	BuildingServer.Buildings[building.id] = building
+	for _, cell in ipairs(building.cells) do
+		cells[GridUtil.Key(cell.x, cell.z)] = building
+	end
+	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
+	BuildingServer.Changed:Fire()
+	return building
+end
+
+-- Nâng bản gỗ thành bản đá tại chỗ.
+local function convert(player, building)
+	if not BuildingServer.CanManage(player, building) then
+		return false, "Đây không phải công trình của bạn"
+	end
+	local cost = BuildingConfig.ConversionCost(building.config)
+	if not EconomyManager.TrySpend(player, cost) then
+		return false, "Không đủ vàng"
+	end
+	local old = building.model
+	building.type = building.config.upgradesTo
+	building.config = BuildingConfig.Types[building.type]
+	building.invested = building.invested + cost
+	createModel(building)
+	old:Destroy()
+	Effects.Play("Upgrade", { position = building.position })
+	BuildingServer.Changed:Fire()
+	return true, building
 end
 
 local function remove(building)
@@ -56,7 +115,7 @@ local function remove(building)
 	end
 	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
 	building.model:Destroy()
-	BuildingServer.Destroyed:Fire(building)
+	BuildingServer.Changed:Fire()
 end
 
 function BuildingServer.GetAt(cx, cz)
@@ -99,8 +158,11 @@ function BuildingServer.Place(player, typeName, cx, cz, rotation)
 	end
 	rotation = isInteger(rotation) and rotation % 4 or 0
 
-	local footprint = GridUtil.CellsOf(cx, cz, config.size)
-	for _, cell in ipairs(footprint) do
+	local under = cells[GridUtil.Key(cx, cz)]
+	if under and config.replaces == under.type then
+		return convert(player, under)
+	end
+	for _, cell in ipairs(GridUtil.CellsOf(cx, cz, config.size)) do
 		local ok, reason = GridUtil.IsBuildable(cell.x, cell.z)
 		if not ok then
 			return false, reason
@@ -110,47 +172,44 @@ function BuildingServer.Place(player, typeName, cx, cz, rotation)
 		end
 	end
 	if config.blocks and BuildingServer.IsAreaOccupied(cx, cz, config.size) then
-		return false, "Có địch đang đứng ở đây"
+		return false, "Có quân đang đứng ở đây"
 	end
-	if countOwned(player) >= GameConfig.MAX_BUILDINGS_PER_PLAYER then
+	if config.maxCount and countWhere("type", typeName) >= config.maxCount then
+		return false, "Chỉ được xây tối đa " .. config.maxCount .. " " .. config.displayName
+	end
+	if countWhere("owner", player) >= GameConfig.MAX_BUILDINGS_PER_PLAYER then
 		return false, "Đã đạt giới hạn số công trình"
 	end
 	local cost = config.levels[1].cost
 	if not EconomyManager.TrySpend(player, cost) then
 		return false, "Không đủ vàng"
 	end
-
-	nextId = nextId + 1
-	local position = GridUtil.CenterOf(cx, cz, config.size)
-	local model = ReplicatedStorage.Assets.Buildings[typeName]:Clone()
-	local building = {
-		id = nextId,
-		type = typeName,
-		config = config,
-		owner = player,
-		invested = cost,
-		cells = footprint,
-		position = position,
-		model = model,
-	}
-	model:SetAttribute("BuildingId", building.id)
-	model:SetAttribute("Type", typeName)
-	model:SetAttribute("OwnerId", player.UserId)
-	model:SetAttribute("Invested", cost)
-	applyLevel(building, 1)
-	model:PivotTo(CFrame.new(position) * CFrame.Angles(0, math.rad(90 * rotation), 0))
-	model.Parent = workspace.Buildings
-
-	BuildingServer.Buildings[building.id] = building
-	for _, cell in ipairs(footprint) do
-		cells[GridUtil.Key(cell.x, cell.z)] = building
-	end
-	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
-	Effects.Play("Build", { position = position })
+	local building = create(player, typeName, cx, cz, rotation, cost)
+	Effects.Play("Build", { position = building.position })
 	return true, building
 end
 
-function BuildingServer.Upgrade(player, model)
+-- Thành gỗ có sẵn: vành tường vuông, 4 cổng, tháp ở góc và hai bên cổng. Không bán lấy vàng được.
+function BuildingServer.BuildStarterFort()
+	local radius, offset = GameConfig.STARTER_FORT.radius, GameConfig.STARTER_FORT.towerOffset
+	for i = -radius, radius do
+		local typeName = "WoodWall"
+		if i == 0 then
+			typeName = "WoodGate"
+		elseif math.abs(i) == radius or math.abs(i) == offset then
+			typeName = "WoodTower"
+		end
+		create(nil, typeName, i, -radius, 0, 0)
+		create(nil, typeName, i, radius, 2, 0)
+		if math.abs(i) < radius then
+			create(nil, typeName, radius, i, 1, 0)
+			create(nil, typeName, -radius, i, 3, 0)
+		end
+	end
+end
+
+-- branch: nhánh người chơi chọn, chỉ dùng khi lên cấp 4 của nhà huấn luyện.
+function BuildingServer.Upgrade(player, model, branch)
 	local building = BuildingServer.FromModel(model)
 	if not building then
 		return false, "Công trình không tồn tại"
@@ -158,16 +217,27 @@ function BuildingServer.Upgrade(player, model)
 	if not BuildingServer.CanManage(player, building) then
 		return false, "Đây không phải công trình của bạn"
 	end
-	local nextStats = building.config.levels[building.level + 1]
-	if not nextStats then
+	if building.config.upgradesTo then
+		return convert(player, building)
+	end
+	if building.level >= BuildingConfig.MaxLevel(building.config) then
 		return false, "Đã đạt cấp tối đa"
+	end
+	branch = building.branch or (type(branch) == "string" and branch or nil)
+	local nextStats = BuildingConfig.GetStats(building.config, building.level + 1, branch)
+	if not nextStats then
+		return false, "Hãy chọn một nhánh nâng cấp"
+	end
+	if building.level + 1 <= #building.config.levels then
+		branch = nil -- chưa tới cấp rẽ nhánh
 	end
 	if not EconomyManager.TrySpend(player, nextStats.cost) then
 		return false, "Không đủ vàng"
 	end
 	building.invested = building.invested + nextStats.cost
 	model:SetAttribute("Invested", building.invested)
-	applyLevel(building, building.level + 1)
+	applyLevel(building, building.level + 1, branch)
+	BuildingServer.Changed:Fire()
 	Effects.Play("Upgrade", { position = building.position })
 	return true, building
 end
@@ -197,6 +267,13 @@ function BuildingServer.Damage(building, amount)
 		remove(building)
 		Effects.Play("Collapse", { position = building.position, size = building.config.size })
 	else
+		building.model:SetAttribute("Health", building.health)
+	end
+end
+
+function BuildingServer.RepairAll()
+	for _, building in pairs(BuildingServer.Buildings) do
+		building.health = building.maxHealth
 		building.model:SetAttribute("Health", building.health)
 	end
 end

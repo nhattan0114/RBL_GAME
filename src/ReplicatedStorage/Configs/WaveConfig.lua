@@ -1,64 +1,127 @@
--- Danh sách đợt địch theo từng màn.
--- Mỗi nhóm: g(loại địch, số lượng, giãn cách giây, cổng, trễ giây)
--- cổng: 1=Bắc 2=Đông 3=Nam 4=Tây, 0 = luân phiên mọi cổng đang mở của màn.
-local function g(unit, count, interval, gate, delay)
-	return { unit = unit, count = count, interval = interval, gate = gate or 0, delay = delay or 0 }
-end
-
+-- Chiến dịch 50 đêm: số lính, sức mạnh, thành phần và hướng tấn công của từng đêm.
 local WaveConfig = {}
 
-WaveConfig.Stages = {
-	{
-		name = "Tiền Đồn Phía Bắc",
-		startGold = 320,
-		keepHealth = 1500,
-		healthScale = 1,
-		gates = { 1 },
-		waves = {
-			{ reward = 50, groups = { g("Raider", 6, 1.6) } },
-			{ reward = 60, groups = { g("Raider", 8, 1.3), g("Runner", 4, 1, 0, 6) } },
-			{ reward = 70, groups = { g("Raider", 10, 1.2), g("Archer", 3, 2, 0, 5) } },
-			{ reward = 80, groups = { g("Runner", 12, 0.7), g("Brute", 2, 4, 0, 4) } },
-			{ reward = 90, groups = { g("Raider", 12, 1), g("Archer", 5, 1.5, 0, 4), g("Ram", 1, 1, 0, 8) } },
-			{ reward = 150, groups = { g("Brute", 5, 2.5), g("Raider", 14, 0.9, 0, 3), g("Ram", 2, 6, 0, 10) } },
-		},
-	},
-	{
-		name = "Hai Mặt Giáp Công",
-		startGold = 450,
-		keepHealth = 1800,
-		healthScale = 1.25,
-		gates = { 1, 3 },
-		waves = {
-			{ reward = 60, groups = { g("Raider", 10, 1.2) } },
-			{ reward = 70, groups = { g("Runner", 12, 0.8), g("Raider", 6, 1.2, 0, 4) } },
-			{ reward = 80, groups = { g("Raider", 12, 1), g("Archer", 6, 1.5, 0, 4) } },
-			{ reward = 90, groups = { g("Brute", 5, 2.5), g("Runner", 10, 0.7, 0, 6) } },
-			{ reward = 100, groups = { g("Ram", 2, 5), g("Raider", 16, 0.8, 0, 2) } },
-			{ reward = 110, groups = { g("Archer", 12, 1), g("Brute", 5, 2, 0, 5) } },
-			{ reward = 130, groups = { g("Runner", 20, 0.4), g("Ram", 4, 4, 0, 3) } },
-			{ reward = 250, groups = { g("Warlord", 1, 1, 1, 6), g("Raider", 18, 0.8), g("Archer", 8, 1.5, 0, 5) } },
-		},
-	},
-	{
-		name = "Tứ Bề Vây Hãm",
-		startGold = 650,
-		keepHealth = 2200,
-		healthScale = 1.6,
-		gates = { 1, 2, 3, 4 },
-		waves = {
-			{ reward = 80, groups = { g("Raider", 16, 0.9) } },
-			{ reward = 90, groups = { g("Runner", 20, 0.6), g("Raider", 8, 1, 0, 4) } },
-			{ reward = 100, groups = { g("Archer", 12, 1), g("Raider", 12, 0.9) } },
-			{ reward = 110, groups = { g("Brute", 10, 1.6), g("Runner", 12, 0.6, 0, 5) } },
-			{ reward = 130, groups = { g("Ram", 4, 3), g("Raider", 24, 0.6, 0, 2) } },
-			{ reward = 150, groups = { g("Warlord", 1, 1, 2, 4), g("Archer", 12, 1) } },
-			{ reward = 160, groups = { g("Runner", 36, 0.3), g("Brute", 10, 1.4, 0, 4) } },
-			{ reward = 180, groups = { g("Ram", 8, 2), g("Archer", 16, 0.8, 0, 3) } },
-			{ reward = 200, groups = { g("Brute", 20, 1), g("Raider", 30, 0.5, 0, 3) } },
-			{ reward = 400, groups = { g("Warlord", 2, 12, 0, 4), g("Ram", 4, 4), g("Brute", 12, 1.5, 0, 6), g("Runner", 20, 0.5, 0, 20) } },
-		},
-	},
+WaveConfig.TOTAL_NIGHTS = 50
+WaveConfig.FIRST_NIGHT_SOLDIERS = 10
+
+-- Mức tăng mỗi đêm: đêm 1-10 là 1,25; đêm 10-30 là 1,5; đêm 30-50 là 1,75.
+WaveConfig.Phases = {
+	{ untilNight = 10, rate = 1.25 },
+	{ untilNight = 30, rate = 1.5 },
+	{ untilNight = 50, rate = 1.75 },
 }
+
+-- Cách áp dụng mức tăng (áp dụng như nhau cho số lính, máu và sát thương):
+--   "Add":      mỗi đêm cộng thêm 1,25 / 1,5 / 1,75 lính trên mốc 10 lính của đêm 1.
+--               Đêm 10: 21 lính, đêm 30: 51, đêm 50: 86. Máu và sát thương nhân theo cùng tỉ lệ.
+--   "Multiply": mỗi đêm nhân 1,25 / 1,5 / 1,75 so với đêm trước.
+--               Đêm 10: 75 lính, đêm 30: khoảng 250 nghìn, đêm 50: khoảng 18 tỉ.
+--               Số lính bị chặn ở MAX_SOLDIERS để server chạy được, và không thể thắng hết 50 đêm.
+WaveConfig.GROWTH = "Add"
+WaveConfig.MAX_SOLDIERS = 250
+
+local function rateFor(night)
+	for _, phase in ipairs(WaveConfig.Phases) do
+		if night <= phase.untilNight then
+			return phase.rate
+		end
+	end
+	return WaveConfig.Phases[#WaveConfig.Phases].rate
+end
+
+-- Hệ số so với đêm 1.
+function WaveConfig.Multiplier(night)
+	local value = 1
+	for n = 2, night do
+		if WaveConfig.GROWTH == "Multiply" then
+			value = value * rateFor(n)
+		else
+			value = value + rateFor(n) / WaveConfig.FIRST_NIGHT_SOLDIERS
+		end
+	end
+	return value
+end
+
+function WaveConfig.SoldierCount(night)
+	local count = math.floor(WaveConfig.FIRST_NIGHT_SOLDIERS * WaveConfig.Multiplier(night) + 0.5)
+	return math.min(count, WaveConfig.MAX_SOLDIERS)
+end
+
+-- Trại tham chiến: 1=Bắc 2=Đông 3=Nam 4=Tây.
+function WaveConfig.Gates(night)
+	if night < 8 then
+		return { 1 }
+	elseif night < 18 then
+		return { 1, 3 }
+	elseif night < 30 then
+		return { 1, 3, 2 }
+	end
+	return { 1, 3, 2, 4 }
+end
+
+-- Tỉ lệ từng loại lính theo đêm.
+local function weightsFor(night)
+	local weights = {
+		{ unit = "Farmer", elite = "Militia", weight = math.max(6 - night * 0.2, 1) },
+		{ unit = "Spearman", elite = "Halberdier", weight = 2 },
+	}
+	if night >= 2 then
+		table.insert(weights, { unit = "Archer", elite = "RoyalArcher", weight = 1.5 })
+	end
+	if night >= 3 then
+		table.insert(weights, { unit = "Swordsman", elite = "Knight", weight = 2 })
+	end
+	if night >= 6 then
+		table.insert(weights, { unit = "Cavalry", elite = "Crusader", weight = 1.3 })
+	end
+	return weights
+end
+
+-- Danh sách lính của một đêm, đã trộn đều. Xe công thành đi kèm, không tính vào số lính.
+function WaveConfig.Compose(night)
+	local weights = weightsFor(night)
+	local total = 0
+	for _, entry in ipairs(weights) do
+		total = total + entry.weight
+	end
+	local eliteShare = math.clamp((night - 14) / 60, 0, 0.6) -- lính cao cấp từ đêm 15
+	local list = {}
+	local credit, eliteCredit = {}, 0
+	for _ = 1, WaveConfig.SoldierCount(night) do
+		local best = 1
+		for index, entry in ipairs(weights) do
+			credit[index] = (credit[index] or 0) + entry.weight / total
+			if credit[index] > credit[best] then
+				best = index
+			end
+		end
+		credit[best] = credit[best] - 1
+		eliteCredit = eliteCredit + eliteShare
+		if eliteCredit >= 1 then
+			eliteCredit = eliteCredit - 1
+			table.insert(list, weights[best].elite)
+		else
+			table.insert(list, weights[best].unit)
+		end
+	end
+
+	local siege = {}
+	if night >= 5 then
+		for _ = 1, math.min(1 + math.floor((night - 5) / 8), 4) do
+			table.insert(siege, "Ram")
+		end
+	end
+	if night >= 20 then
+		for _ = 1, 1 + math.floor((night - 20) / 8) do
+			table.insert(siege, "ArmoredRam")
+		end
+	end
+	return list, siege
+end
+
+-- Vàng thưởng khi sống sót qua đêm.
+function WaveConfig.Reward(night)
+	return 70 + 10 * night
+end
 
 return WaveConfig

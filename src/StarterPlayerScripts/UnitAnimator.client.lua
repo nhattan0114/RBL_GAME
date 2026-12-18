@@ -53,7 +53,10 @@ end
 ---------------------------------------------------------------- Đơn vị
 
 local tracked = {}
-local LIMB_JOINTS = { "RightArmJoint", "LeftArmJoint", "RightLegJoint", "LeftLegJoint" }
+local LIMB_JOINTS = {
+	RightArmJoint = true, LeftArmJoint = true, RightLegJoint = true, LeftLegJoint = true,
+	RightBackLegJoint = true, LeftBackLegJoint = true, -- chân sau của ngựa
+}
 
 local function track(model)
 	local root = model:WaitForChild("Root", 5)
@@ -64,7 +67,7 @@ local function track(model)
 	end
 
 	local typeName, team = model:GetAttribute("UnitType"), model:GetAttribute("Team")
-	local config = (team == "Enemy" and UnitConfig.Enemies or UnitConfig.Allies)[typeName]
+	local config = UnitConfig.Types[typeName]
 	local unit = {
 		model = model,
 		root = root,
@@ -74,21 +77,22 @@ local function track(model)
 		phase = math.random() * 6,
 		walk = 0,
 		attackAt = -10,
-		isRam = config.look.kind == "Ram",
+		isRam = config.look.ram,
+		isRider = config.look.horse,
+		weapon = config.look.weapon,
 		speed = config.speed,
-		scale = config.look.scale,
+		scale = config.look.scale or (config.look.horse and 1.6 or 1),
 	}
-	for _, name in ipairs(LIMB_JOINTS) do
-		local joint = torso:FindFirstChild(name)
-		if joint then
-			unit.joints[name] = joint
-			unit.base[name] = joint.C0
+	for _, joint in ipairs(model:GetDescendants()) do
+		if LIMB_JOINTS[joint.Name] then
+			unit.joints[joint.Name] = joint
+			unit.base[joint.Name] = joint.C0
 		end
 	end
 	model:GetAttributeChangedSignal("AttackCount"):Connect(function()
 		unit.attackAt = os.clock()
 	end)
-	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], config.boss and 120 or 40)
+	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.siege or typeName == "Commander") and 64 or 40)
 	tracked[model] = unit
 end
 
@@ -136,8 +140,21 @@ local function animate(unit, dt, now)
 	end
 	setJoint(unit, "RightLegJoint", CFrame.Angles(swing, 0, 0))
 	setJoint(unit, "LeftLegJoint", CFrame.Angles(-swing, 0, 0))
-	setJoint(unit, "LeftArmJoint", CFrame.Angles(swing * 0.8, 0, 0))
-	setJoint(unit, "RightArmJoint", CFrame.Angles(-swing * 0.5 + strike * 2.2, 0, 0))
+	setJoint(unit, "RightBackLegJoint", CFrame.Angles(swing, 0, 0))
+	setJoint(unit, "LeftBackLegJoint", CFrame.Angles(-swing, 0, 0))
+	local armSwing = unit.isRider and 0 or swing
+	if unit.weapon == "Bow" then
+		-- Nâng cả hai tay: tay trái dựng cung, tay phải kéo dây về sau.
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.5 + strike * 1.55, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, 0.5 * strike) * CFrame.Angles(strike * 1.4, 0, 0))
+	elseif unit.weapon == "Sword" then
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.4, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + strike * 2.1, 0, 0))
+	else
+		-- Giáo và đinh ba: đâm thẳng về trước.
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.6, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.new(0, 0.3 * strike, -1.6 * strike) * CFrame.Angles(0.15, 0, 0))
+	end
 end
 
 ---------------------------------------------------------------- Công trình & cổng
@@ -150,10 +167,8 @@ local function trackBuilding(model)
 		return
 	end
 	local typeName = model:GetAttribute("Type")
-	if typeName ~= "TarPit" then
-		attachHealthBar(model, 10, BAR_COLORS.Building, 46)
-	end
-	if typeName == "Gate" then
+	attachHealthBar(model, 10, BAR_COLORS.Building, 46)
+	if typeName == "WoodGate" or typeName == "StoneGate" then
 		local door = model:WaitForChild("Door", 5)
 		if door and model.Parent then
 			gates[model] = { door = door, closed = door.CFrame, position = root.Position, open = 0 }

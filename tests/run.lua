@@ -12,10 +12,15 @@ Mock.advance(0.5)
 
 local GameConfig = require(RS.Configs.GameConfig)
 local BuildingConfig = require(RS.Configs.BuildingConfig)
+local UnitConfig = require(RS.Configs.UnitConfig)
 local WaveConfig = require(RS.Configs.WaveConfig)
 local GridUtil = require(RS.Shared.GridUtil)
+local ArmyServer = require(SSS.ArmyServer)
+local Buffs = require(SSS.Buffs)
 local BuildingServer = require(SSS.BuildingServer)
+local CastleServer = require(SSS.CastleServer)
 local CombatAI = require(SSS.CombatAI)
+local CommanderServer = require(SSS.CommanderServer)
 local Economy = require(SSS.EconomyManager)
 local State, Remotes = RS.GameState, RS.Remotes
 local keep = workspace.Keep
@@ -33,18 +38,24 @@ local function test(name, f)
 	end
 end
 local function eq(a, b, what) if a ~= b then error((what or "") .. ": nhận " .. tostring(a) .. ", cần " .. tostring(b), 2) end end
+local function near(a, b, what) if math.abs(a - b) > 1e-6 then error((what or "") .. ": nhận " .. a .. ", cần " .. b, 2) end end
 local function phase() return State:GetAttribute("Phase") end
 local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 
--- Về menu rồi bắt đầu lại màn 1 với lượng vàng cho trước.
-local function fresh(gold, stage)
+-- Về menu rồi bắt đầu trận mới. keepFort: giữ thành gỗ và chỉ huy, mặc định thì dọn trống để test từng phần.
+local function fresh(gold, keepFort)
 	if phase() == "Build" or phase() == "Wave" then
 		CombatAI.KeepDamaged:Fire(1e9)
 		if phase() == "Build" then Remotes.StartWave:FireServer() end
 		Mock.advance(0.2)
 	end
-	Remotes.SelectStage:FireServer(stage or 1)
-	eq(phase(), "Build", "phase sau khi chọn màn")
+	Remotes.StartGame:FireServer()
+	eq(phase(), "Build", "phase sau khi bắt đầu")
+	if not keepFort then
+		BuildingServer.ClearAll()
+		CommanderServer.Clear()
+		CombatAI.ClearAll()
+	end
 	if gold then Economy.Set(player, gold) end
 end
 local function place(typeName, x, z)
@@ -52,29 +63,104 @@ local function place(typeName, x, z)
 	assert(ok, typeName .. " tại " .. x .. "," .. z .. ": " .. tostring(result))
 	return result
 end
-local function enemy(typeName, cx, cz) return CombatAI.Spawn("Enemy", typeName, Vector3.new(cx * 4, 0, cz * 4)) end
+local function at(cx, cz) return Vector3.new(cx * 4, 0, cz * 4) end
+local function enemy(typeName, cx, cz) return CombatAI.Spawn("Enemy", typeName, at(cx, cz)) end
+local function ally(typeName, cx, cz) return CombatAI.Spawn("Ally", typeName, at(cx, cz), { home = at(cx, cz), owner = player }) end
 local function wallRing(r, skip)
 	for i = -r, r do
 		for _, c in ipairs({ { i, -r }, { i, r }, { -r, i }, { r, i } }) do
-			if not BuildingServer.GetAt(c[1], c[2]) and not (skip and skip(c[1], c[2])) then place("Wall", c[1], c[2]) end
+			if not BuildingServer.GetAt(c[1], c[2]) and not (skip and skip(c[1], c[2])) then place("WoodWall", c[1], c[2]) end
 		end
 	end
 end
+local CASTLE_HEALTH = GameConfig.Castle[1].health
+
+print("== Chỉ số theo yêu cầu")
+test("lính cơ bản và lính cao cấp gấp 1,75", function()
+	local want = { Farmer = { 12, 40 }, Spearman = { 25, 90 }, Swordsman = { 20, 150 }, Archer = { 40, 60 }, Ram = { 50, 400 }, ArmoredRam = { 100, 750 } }
+	for name, stats in pairs(want) do
+		eq(UnitConfig.Types[name].damage, stats[1], name) eq(UnitConfig.Types[name].health, stats[2], name)
+	end
+	for _, name in ipairs(UnitConfig.Order) do
+		local config = UnitConfig.Types[name]
+		eq(config.range, config.ranged and 16 or 2, "tầm " .. name)
+		if config.elite then
+			local base = UnitConfig.Types[config.base]
+			near(config.damage, base.damage * 1.75) near(config.health, base.health * 1.75)
+		end
+	end
+	eq(UnitConfig.Types.Swordsman.blockArrow, 0.6) eq(UnitConfig.Types.Spearman.bonusAgainst.Cavalry, 1.5)
+end)
+test("công trình và nhà huấn luyện", function()
+	local want = { WoodWall = 400, StoneWall = 800, WoodGate = 500, StoneGate = 1000, WoodTower = 300, StoneTower = 600 }
+	for name, health in pairs(want) do eq(BuildingConfig.Types[name].levels[1].health, health, name) end
+	local function check(typeName, key, rows)
+		for _, row in ipairs(rows) do
+			local stats = BuildingConfig.GetStats(BuildingConfig.Types[typeName], row[1], row[2])
+			near(stats.damageBonus, row[3], typeName .. row[1]) near(stats[key] or 0, row[4], typeName .. row[1] .. key)
+		end
+	end
+	check("ArcherSchool", "attackSpeed", {
+		{ 1, nil, 0.2, 0 }, { 2, nil, 0.25, 0 }, { 3, nil, 0.35, 0 },
+		{ 4, "Damage", 0.4, 0 }, { 5, "Damage", 0.6, 0 }, { 4, "Speed", 0.4, 0.25 }, { 5, "Speed", 0.4, 0.5 },
+	})
+	check("InfantrySchool", "healthBonus", {
+		{ 1, nil, 0.1, 0.05 }, { 2, nil, 0.15, 0.1 }, { 3, nil, 0.2, 0.25 },
+		{ 4, "Attack", 0.3, 0.2 }, { 5, "Attack", 0.4, 0.25 }, { 4, "Defense", 0.2, 0.4 }, { 5, "Defense", 0.25, 0.6 },
+	})
+end)
+test("hồi chiêu chỉ huy: 50/45 giây ở cấp 1, 25/20 giây ở cấp 10", function()
+	near(GameConfig.SkillCooldown("Faith", 1), 50) near(GameConfig.SkillCooldown("Blessing", 1), 45)
+	near(GameConfig.SkillCooldown("Faith", 2), 47.5)
+	near(GameConfig.SkillCooldown("Faith", 10), 25) near(GameConfig.SkillCooldown("Blessing", 10), 20)
+	eq(#GameConfig.Commander.costs, 9)
+end)
+test("50 đêm: đêm 1 có 10 lính, số lính tăng dần, có xe công thành", function()
+	eq(WaveConfig.TOTAL_NIGHTS, 50) eq(WaveConfig.SoldierCount(1), 10)
+	for night = 1, 50 do
+		local list, siege = WaveConfig.Compose(night)
+		eq(#list, WaveConfig.SoldierCount(night), "đêm " .. night)
+		for _, name in ipairs(list) do assert(UnitConfig.Types[name], name) end
+		if night > 1 then assert(#list >= WaveConfig.SoldierCount(night - 1)) end
+		eq(#siege > 0, night >= 5, "xe công thành đêm " .. night)
+	end
+	eq(WaveConfig.SoldierCount(10), 21) eq(WaveConfig.SoldierCount(30), 51) eq(WaveConfig.SoldierCount(50), 86)
+	local mode = WaveConfig.GROWTH
+	WaveConfig.GROWTH = "Multiply"
+	near(WaveConfig.Multiplier(10), 1.25 ^ 9) near(WaveConfig.Multiplier(11) / WaveConfig.Multiplier(10), 1.5)
+	eq(WaveConfig.SoldierCount(50), WaveConfig.MAX_SOLDIERS)
+	WaveConfig.GROWTH = mode
+end)
 
 print("== Khởi động & xây dựng")
-test("khởi động ở Menu, có đủ prefab và Nhà Chính", function()
+test("khởi động ở Menu, có đủ prefab, trại địch và Lâu Đài", function()
 	eq(phase(), "Menu", "phase")
 	for name in pairs(BuildingConfig.Types) do assert(RS.Assets.Buildings:FindFirstChild(name), name) end
-	for _, name in ipairs({ "Raider", "Runner", "Archer", "Brute", "Ram", "Warlord", "Swordsman", "Bowman" }) do
-		assert(RS.Assets.Units:FindFirstChild(name), name)
+	for _, name in ipairs(UnitConfig.Order) do
+		assert(RS.Assets.Units:FindFirstChild("Ally_" .. name), name) assert(RS.Assets.Units:FindFirstChild("Enemy_" .. name), name)
 	end
-	assert(workspace.Map.EnemySpawns:FindFirstChild("Spawn4"))
+	for i = 1, 4 do assert(workspace.Map.EnemyCamps["Camp" .. i]:FindFirstChild("Tent")) end
+	assert(keep:FindFirstChild("Shape"))
 end)
-test("không xây được ở Menu, không chọn được màn khóa", function()
-	Remotes.PlaceBuilding:FireServer("Wall", 5, 5, 0)
-	eq(count(BuildingServer.Buildings), 0, "số công trình")
-	Remotes.SelectStage:FireServer(2)
-	eq(phase(), "Menu", "phase")
+test("không xây, không mua lính được ở Menu", function()
+	Remotes.PlaceBuilding:FireServer("WoodWall", 5, 5, 0)
+	Remotes.BuyUnit:FireServer("Farmer", at(5, 5))
+	eq(count(BuildingServer.Buildings), 0, "số công trình") eq(#CombatAI.Units.Ally, 0, "lính")
+end)
+test("bắt đầu trận: thành gỗ khép kín, 4 cổng, 12 tháp, có chỉ huy; không bán lấy vàng được", function()
+	fresh(nil, true)
+	eq(Economy.Get(player), GameConfig.START_GOLD, "vàng")
+	local types = {}
+	for _, b in pairs(BuildingServer.Buildings) do types[b.type] = (types[b.type] or 0) + 1 end
+	eq(types.WoodGate, 4, "cổng") eq(types.WoodTower, 12, "tháp") eq(types.WoodWall, 48, "tường")
+	for i = -8, 8 do
+		for _, c in ipairs({ { i, -8 }, { i, 8 }, { -8, i }, { 8, i } }) do assert(BuildingServer.GetAt(c[1], c[2]), "hở") end
+	end
+	assert(CommanderServer.Get(player), "chỉ huy")
+	assert(BuildingServer.Sell(player, BuildingServer.GetAt(1, -8).model))
+	eq(Economy.Get(player), GameConfig.START_GOLD, "bán thành có sẵn")
+	local camps = workspace.Map.EnemyCamps -- chỉ trại Bắc đốt lửa ở đêm đầu
+	eq(camps.Camp1.Ember.Fire.Enabled, true) eq(camps.Camp3.Ember.Fire.Enabled, false)
 end)
 test("lưới: làm tròn và tâm khớp nhau", function()
 	for _, size in ipairs({ 1, 2, 3 }) do
@@ -85,78 +171,219 @@ test("lưới: làm tròn và tâm khớp nhau", function()
 		end
 	end
 end)
-test("đặt qua Remote: trừ vàng đúng, chặn trùng ô / ngoài vùng / sát Nhà Chính / thiếu vàng", function()
+test("đặt qua Remote: trừ vàng đúng, chặn trùng ô / ngoài vùng / sát Lâu Đài / thiếu vàng / quá số lượng", function()
 	fresh(100)
-	Remotes.PlaceBuilding:FireServer("Wall", 6, 6, 1)
-	eq(Economy.Get(player), 90, "vàng")
+	Remotes.PlaceBuilding:FireServer("WoodWall", 6, 6, 1)
+	eq(Economy.Get(player), 92, "vàng")
 	eq(#workspace.Buildings:GetChildren(), 1, "model")
-	Remotes.PlaceBuilding:FireServer("Wall", 6, 6, 0)
+	Remotes.PlaceBuilding:FireServer("WoodWall", 6, 6, 0)
 	Remotes.PlaceBuilding:FireServer("House", 5, 5, 0)
-	Remotes.PlaceBuilding:FireServer("Wall", 23, 0, 0)
-	Remotes.PlaceBuilding:FireServer("Wall", 3, 3, 0)
-	Remotes.PlaceBuilding:FireServer("MageTower", 10, 10, 0)
-	eq(Economy.Get(player), 90, "vàng")
+	Remotes.PlaceBuilding:FireServer("WoodWall", 23, 0, 0)
+	Remotes.PlaceBuilding:FireServer("WoodWall", 3, 3, 0)
+	Remotes.PlaceBuilding:FireServer("StoneTower", 10, 10, 0)
+	eq(Economy.Get(player), 92, "vàng")
 	eq(count(BuildingServer.Buildings), 1, "số công trình")
+	Economy.Set(player, 9999)
+	place("ArcherSchool", 10, 10)
+	assert(not BuildingServer.Place(player, "ArcherSchool", 14, 14, 0), "chỉ một trường")
 end)
 test("đầu vào độc hại bị từ chối, không gây lỗi", function()
 	fresh(1000)
 	local nan = 0 / 0
-	for _, args in ipairs({ { nil }, { "Hack", 5, 5 }, { "Wall", nan, 5 }, { "Wall", 5.5, 5 }, { "Wall", math.huge, 5 }, { "Wall", "5", 5 }, { {}, 5, 5 } }) do
+	for _, args in ipairs({ { nil }, { "Hack", 5, 5 }, { "WoodWall", nan, 5 }, { "WoodWall", 5.5, 5 }, { "WoodWall", math.huge, 5 }, { "WoodWall", "5", 5 }, { {}, 5, 5 } }) do
 		Remotes.PlaceBuilding:FireServer(args[1], args[2], args[3], nan)
 	end
+	Mock.advance(1.2)
 	for _, bad in ipairs({ "x", 5, keep, workspace }) do
-		Remotes.UpgradeBuilding:FireServer(bad)
+		Remotes.UpgradeBuilding:FireServer(bad, bad)
 		Remotes.SellBuilding:FireServer(bad)
-		Remotes.UseSkill:FireServer("IgniteTar", bad)
-		Remotes.UseSkill:FireServer("ArrowRain", bad)
+		Remotes.UseSkill:FireServer(bad)
+		Remotes.BuyUnit:FireServer(bad, bad)
+		Remotes.BuyUnit:FireServer("Farmer", bad)
+		Remotes.MoveUnit:FireServer(bad, at(6, 6))
+		Remotes.RallyArmy:FireServer(bad)
+		Remotes.DismissUnit:FireServer(bad)
+		Mock.advance(1.2)
 	end
-	Remotes.UseSkill:FireServer("ArrowRain", nil)
-	Remotes.SelectStage:FireServer(nan)
+	Remotes.BuyUnit:FireServer("Ram", at(6, 6))
+	Remotes.BuyUnit:FireServer("Commander", at(6, 6))
+	Remotes.BuyUnit:FireServer("Farmer", at(99, 0))
 	eq(Economy.Get(player), 1000, "vàng")
-	eq(count(BuildingServer.Buildings), 0, "số công trình")
+	eq(count(BuildingServer.Buildings), 0, "số công trình") eq(#CombatAI.Units.Ally, 0, "lính")
 	Mock.advance(1.2)
 end)
 test("giới hạn 40 yêu cầu mỗi giây", function()
 	fresh(5000)
 	Mock.advance(1.2)
-	for i = 0, 59 do Remotes.PlaceBuilding:FireServer("Wall", -20 + i % 40, 10 + math.floor(i / 40), 0) end
+	for i = 0, 59 do Remotes.PlaceBuilding:FireServer("WoodWall", -20 + i % 40, 10 + math.floor(i / 40), 0) end
 	eq(count(BuildingServer.Buildings), 40, "số công trình")
 	Mock.advance(1.2)
 end)
-test("nâng cấp tới tối đa, bán hoàn 60% theo máu, không quản lý được nhà người khác", function()
+test("nâng gỗ thành đá bằng nút hoặc đặt đè, trả phần chênh lệch; bán hoàn 60% theo máu", function()
 	fresh(1000)
-	local wall = place("Wall", 8, 8)
+	local wall = place("WoodWall", 8, 8)
 	assert(BuildingServer.Upgrade(player, wall.model))
-	assert(BuildingServer.Upgrade(player, wall.model))
-	eq(wall.level, 3, "cấp") eq(wall.health, 1400, "máu") eq(Economy.Get(player), 945, "vàng")
-	assert(not BuildingServer.Upgrade(player, wall.model))
+	eq(wall.type, "StoneWall") eq(wall.health, 800) eq(Economy.Get(player), 980, "vàng")
+	eq(#workspace.Buildings:GetChildren(), 1, "model cũ phải mất")
+	assert(not BuildingServer.Upgrade(player, wall.model), "đá là tối đa")
+	place("WoodTower", 9, 8)
+	eq(place("StoneTower", 9, 8).type, "StoneTower") eq(Economy.Get(player), 820, "vàng")
 	local other = Mock.addPlayer("Other", 202)
 	assert(not BuildingServer.Sell(other, wall.model))
-	BuildingServer.Damage(wall, 700)
+	BuildingServer.Damage(wall, 400)
 	assert(BuildingServer.Sell(player, wall.model))
-	eq(Economy.Get(player), 945 + 16, "vàng sau bán") -- 55 * 0.6 * 0.5
+	eq(Economy.Get(player), 820 + 6, "vàng sau bán") -- 20 * 0.6 * 0.5
 	assert(not BuildingServer.GetAt(8, 8))
-	local theirs = select(2, BuildingServer.Place(other, "Wall", 9, 9, 0))
+	Economy.Set(other, 100)
+	local _, theirs = BuildingServer.Place(other, "WoodWall", 12, 12, 0)
 	Mock.removePlayer(other)
 	eq(theirs.owner, nil, "chủ sau khi rời")
 	assert(BuildingServer.Sell(player, theirs.model))
 end)
-
-print("== AI địch & lính")
-local function wipeWave() -- giữ phase Wave nhưng không có địch tự sinh
-	require(SSS.WaveManager).Cancel()
-	CombatAI.ClearAll()
-end
-test("đường trống: địch đi tới và đánh Nhà Chính", function()
-	fresh(0)
-	enemy("Raider", 0, -15)
-	Mock.advance(8)
-	assert(keep:GetAttribute("Health") < 1500, "Nhà Chính chưa mất máu")
+test("trường huấn luyện: rẽ nhánh ở cấp 4, tăng sát thương / tốc độ / máu cho lính", function()
+	fresh(99999)
+	local bow, sword = ally("Archer", 6, 6), ally("Swordsman", 7, 6)
+	local range, yard = place("ArcherSchool", 10, 10), place("InfantrySchool", -10, 10)
+	near(Buffs.UnitDamage("Archer"), 1.2) near(Buffs.UnitDamage("Infantry"), 1.1) near(Buffs.UnitDamage("Cavalry"), 1)
+	eq(sword.maxHealth, 158, "máu +5%") -- 157,5 làm tròn
+	for _, b in ipairs({ range, yard }) do
+		for _ = 1, 2 do assert(BuildingServer.Upgrade(player, b.model)) end
+	end
+	local gold = Economy.Get(player)
+	assert(not BuildingServer.Upgrade(player, range.model), "phải chọn nhánh")
+	assert(not BuildingServer.Upgrade(player, range.model, "Hack"))
+	eq(Economy.Get(player), gold, "chưa trừ vàng")
+	assert(BuildingServer.Upgrade(player, range.model, "Speed"))
+	assert(BuildingServer.Upgrade(player, range.model, "Damage"))
+	eq(range.branch, "Speed", "không đổi nhánh được") eq(range.level, 5)
+	near(Buffs.UnitDamage("Archer"), 1.4) near(Buffs.UnitAttackSpeed("Archer"), 1.5)
+	assert(BuildingServer.Upgrade(player, yard.model, "Defense"))
+	assert(BuildingServer.Upgrade(player, yard.model))
+	eq(sword.maxHealth, 240, "máu +60%") near(sword.health, 240, "giữ tỉ lệ máu") eq(bow.maxHealth, 60)
+	assert(not BuildingServer.Upgrade(player, yard.model), "tối đa")
+	BuildingServer.Sell(player, yard.model)
+	eq(sword.maxHealth, 150, "mất trường thì mất buff")
 end)
-test("mê cung có khe hở: địch đi vòng qua khe, không phá tường", function()
+test("nâng cấp Lâu Đài từ 1 đến 5", function()
+	fresh(0)
+	Remotes.UpgradeCastle:FireServer()
+	eq(CastleServer.Level, 1, "thiếu vàng")
+	Economy.Set(player, 99999)
+	CastleServer.Damage(500)
+	for level = 2, 5 do
+		Remotes.UpgradeCastle:FireServer()
+		eq(CastleServer.Level, level) eq(keep:GetAttribute("MaxHealth"), GameConfig.Castle[level].health)
+		eq(CastleServer.Health, GameConfig.Castle[level].health - 500, "máu")
+	end
+	local gold = Economy.Get(player)
+	Remotes.UpgradeCastle:FireServer()
+	eq(CastleServer.Level, 5) eq(Economy.Get(player), gold)
+end)
+
+print("== Quân lính")
+test("mua từng lính: trừ vàng, giới hạn quân số, khóa lính cao cấp, không đứng trong tường", function()
+	fresh(1000)
+	Remotes.BuyUnit:FireServer("Spearman", at(6, 6))
+	eq(Economy.Get(player), 970, "vàng") eq(player:GetAttribute("ArmyCount"), 1)
+	assert(not ArmyServer.Buy(player, "Knight", at(6, 7)), "chưa đủ cấp Lâu Đài")
+	place("WoodWall", 9, 9)
+	assert(not ArmyServer.Buy(player, "Farmer", at(9, 9)))
+	assert(not ArmyServer.Buy(player, "Farmer", at(0, 0)))
+	for i = 1, 20 do ArmyServer.Buy(player, "Farmer", at(6 + i % 5, 12)) end
+	eq(#CombatAI.Units.Ally, GameConfig.Castle[1].armyCap, "giới hạn")
+	Economy.Set(player, 9999)
+	CastleServer.Upgrade(player)
+	CastleServer.Upgrade(player)
+	assert(ArmyServer.Buy(player, "Knight", at(6, 7)))
+end)
+test("điều quân, tập hợp, giải ngũ; không điều được lính người khác", function()
+	fresh(5000)
+	local _, unit = ArmyServer.Buy(player, "Swordsman", at(6, 6))
+	assert(ArmyServer.Move(player, unit.model, at(6, 14)))
+	Mock.advance(6)
+	assert((unit.position - at(6, 14)).Magnitude < 2, "chưa tới nơi")
+	for i = 1, 10 do ArmyServer.Buy(player, i % 2 == 0 and "Archer" or "Farmer", at(i, 6)) end
+	assert(ArmyServer.Rally(player, at(0, -12)))
+	Mock.advance(14)
+	local front, back = 0, 0
+	for _, u in ipairs(CombatAI.Units.Ally) do
+		assert((u.position - at(0, -12)).Magnitude < 16, "chưa tập hợp: " .. u.type)
+		if u.config.ranged then back = math.max(back, -u.home.Z) else front = math.max(front, -u.home.Z) end
+	end
+	assert(front >= back, "bộ binh phải đứng trước cung thủ")
+	local other = Mock.addPlayer("Thief", 203)
+	assert(not ArmyServer.Move(other, unit.model, at(6, 6)))
+	assert(not ArmyServer.Dismiss(other, unit.model))
+	Mock.removePlayer(other)
+	local gold = Economy.Get(player)
+	assert(ArmyServer.Dismiss(player, unit.model))
+	eq(Economy.Get(player), gold + 20) eq(player:GetAttribute("ArmyCount"), 10)
+end)
+test("giáo đánh kỵ binh x1,5; khiên đỡ khoảng 60% tên; khiên khó bị đẩy lùi", function()
+	fresh(0)
+	local function firstHit(attacker, victim)
+		CombatAI.ClearAll()
+		ally(attacker, 0, -12)
+		local target = CombatAI.Spawn("Enemy", victim, Vector3.new(0, 0, -51))
+		target.cooldown = 5 -- để đòn đầu tiên luôn là của quân ta
+		for _ = 1, 30 do
+			if target.health < target.maxHealth then break end
+			Mock.advance(1 / 30)
+		end
+		return target.maxHealth - target.health, math.abs(target.position.Z + 51)
+	end
+	near(firstHit("Spearman", "Cavalry"), 37.5) near(firstHit("Spearman", "Swordsman"), 25)
+	local _, pushedShield = firstHit("Cavalry", "Swordsman")
+	local _, pushedSpear = firstHit("Cavalry", "Spearman")
+	assert(pushedSpear > pushedShield + 1, "đẩy lùi: " .. pushedSpear .. " và " .. pushedShield)
+	CombatAI.ClearAll()
+	local shield, blocked = enemy("Swordsman", 0, -20), 0
+	for _ = 1, 2000 do
+		local before = shield.health
+		CombatAI.Damage(shield, 0.01, "Arrow")
+		if shield.health == before then blocked = blocked + 1 end
+	end
+	assert(blocked > 1100 and blocked < 1300, "tỉ lệ đỡ " .. blocked / 2000)
+	local before = shield.health
+	CombatAI.Damage(shield, 1, "Melee")
+	near(shield.health, before - 1, "khiên không đỡ cận chiến")
+end)
+test("chỉ huy: Đức Tin, Ban Phước trong phạm vi 6, hồi chiêu, 10 cấp, hồi sinh", function()
+	fresh(nil, true)
+	local commander = CommanderServer.Get(player)
+	local close, far = ally("Swordsman", 2, -5), ally("Swordsman", 2, 6)
+	close.position = commander.position + Vector3.new(11, 0, 0)
+	close.health, far.health = 50, 50
+	Remotes.UseSkill:FireServer("Blessing")
+	near(close.health, 95) near(far.health, 50)
+	Remotes.UseSkill:FireServer("Faith")
+	near(Buffs.UnitDamage("Infantry"), 1.3) near(Buffs.UnitAttackSpeed("Archer"), 1.1)
+	near(Buffs.TowerDamage(), 1.3) near(Buffs.TowerAttackSpeed(), 1.1)
+	assert(not CommanderServer.UseSkill(player, "Faith"), "đang hồi")
+	Mock.advance(GameConfig.Skills.Faith.duration + 0.5)
+	near(Buffs.UnitDamage("Infantry"), 1)
+	Mock.advance(35)
+	assert(CommanderServer.UseSkill(player, "Faith"), "hết 50 giây phải dùng được")
+	Economy.Set(player, 99999)
+	for _ = 1, 12 do Remotes.UpgradeCommander:FireServer() end
+	eq(player:GetAttribute("CommanderLevel"), 10)
+	CombatAI.Damage(commander, 1e9, "Melee")
+	assert(not CommanderServer.UseSkill(player, "Blessing"), "đã ngã")
+	Mock.advance(GameConfig.Commander.respawnTime + 0.5)
+	assert(CommanderServer.Get(player), "phải hồi sinh")
+end)
+
+print("== AI")
+test("đường trống: địch đi tới và đánh Lâu Đài", function()
+	fresh(0)
+	enemy("Farmer", 0, -15)
+	Mock.advance(8)
+	assert(CastleServer.Health < CASTLE_HEALTH, "Lâu Đài chưa mất máu")
+end)
+test("tường có khe hở: địch đi vòng qua khe, không phá tường", function()
 	fresh(9999)
 	wallRing(8, function(x, z) return x == 0 and z == 8 end) -- khe ở phía Nam, địch tới từ Bắc
-	local unit = enemy("Raider", 0, -20)
+	local unit = enemy("Farmer", 0, -20)
 	local crossedGap, calls = false, Mock.pathCalls
 	for _ = 1, 400 do
 		Mock.advance(0.1)
@@ -165,216 +392,246 @@ test("mê cung có khe hở: địch đi vòng qua khe, không phá tường", f
 	end
 	assert(Mock.pathCalls > calls, "phải dùng PathfindingService")
 	assert(crossedGap, "không đi qua khe")
-	eq(count(BuildingServer.Buildings), 63, "số tường")
 	for _, b in pairs(BuildingServer.Buildings) do eq(b.health, b.maxHealth, "máu tường") end
-	assert(keep:GetAttribute("Health") < 1500, "chưa tới Nhà Chính")
+	assert(CastleServer.Health < CASTLE_HEALTH, "chưa tới Lâu Đài")
 end)
 test("bị bịt kín: địch phá tường trên hướng đi rồi đi tiếp", function()
 	fresh(9999)
 	wallRing(8)
-	local unit = enemy("Raider", 0, -20)
+	local unit = enemy("Swordsman", 0, -20)
 	Mock.advance(10)
 	assert(GridUtil.DistanceToKeep(unit.position) > 15, "địch xuyên tường")
-	Mock.advance(50)
+	Mock.advance(40)
 	eq(count(BuildingServer.Buildings), 63, "chỉ một ô tường vỡ")
-	assert(keep:GetAttribute("Health") < 1500, "không đi tiếp tới Nhà Chính")
+	assert(CastleServer.Health < CASTLE_HEALTH, "không đi tiếp tới Lâu Đài")
 end)
-test("xây tường chắn giữa đường: địch tính lại đường", function()
+test("không đơn vị nào đứng trong ô bị chặn, kể cả khi bị đẩy lùi", function()
 	fresh(9999)
-	local unit = enemy("Raider", 0, -22)
-	Mock.advance(1)
-	for x = -4, 4 do place("Wall", x, -12) end
-	Mock.advance(14)
-	for _, b in pairs(BuildingServer.Buildings) do eq(b.health, b.maxHealth, "máu tường") end
-	assert(GridUtil.DistanceToKeep(unit.position) < 5, "địch chưa tới nơi")
-end)
-test("địch không bao giờ đứng trong ô bị chặn", function()
-	fresh(9999)
-	for i = -12, 12 do if i ~= 9 then place("Wall", i, -10) end end
-	for i = -12, 12 do if i ~= -9 then place("Wall", i, -14) end end
-	for i = 1, 15 do enemy("Raider", (i % 5) - 2, -24 - i % 3) end
+	for i = -12, 12 do if i ~= 9 then place("WoodWall", i, -10) end end
+	for i = -12, 12 do if i ~= -9 then place("WoodWall", i, -14) end end
+	for i = 1, 15 do enemy(i % 3 == 0 and "Cavalry" or "Farmer", (i % 5) - 2, -24 - i % 3) end
+	for i = 1, 8 do ally("Cavalry", i - 4, -12) end
 	for _ = 1, 300 do
 		Mock.advance(0.1)
-		for _, unit in ipairs(CombatAI.Units.Enemy) do
-			local x, z = GridUtil.ToCell(unit.position.X, unit.position.Z)
-			assert(not BuildingServer.GetBlocker(x, z, "Enemy"), "địch đứng trong tường")
+		for team, list in pairs(CombatAI.Units) do
+			for _, unit in ipairs(list) do
+				local x, z = GridUtil.ToCell(unit.position.X, unit.position.Z)
+				assert(not BuildingServer.GetBlocker(x, z, team), team .. " đứng trong tường")
+			end
 		end
 	end
 end)
 test("cổng: lính ta đi qua, địch phải phá", function()
 	fresh(9999)
 	wallRing(8, function(x, z) return x == 0 and z == -8 end)
-	local gate = place("Gate", 0, -8)
-	local ally = CombatAI.Spawn("Ally", "Swordsman", Vector3.new(0, 0, -18), { home = Vector3.new(0, 0, -44) })
+	local gate = place("WoodGate", 0, -8)
+	local unit = CombatAI.Spawn("Ally", "Swordsman", Vector3.new(0, 0, -18), { home = Vector3.new(0, 0, -44) })
 	Mock.advance(8)
-	assert(ally.position.Z < -36, "lính không qua được cổng, z=" .. ally.position.Z)
+	assert(unit.position.Z < -36, "lính không qua được cổng, z=" .. unit.position.Z)
 	eq(gate.health, gate.maxHealth, "máu cổng")
 	CombatAI.ClearAll()
-	enemy("Raider", 0, -14)
+	enemy("Farmer", 0, -14)
 	Mock.advance(8)
 	assert(gate.health < gate.maxHealth, "địch không đánh cổng")
 	assert(not gate.destroyed)
 end)
-test("xe công thành đi thẳng và phá tường nhanh dù có khe hở", function()
+test("xe công thành bỏ qua lính, đi thẳng, gây đúng 50 / 100 sát thương công trình", function()
 	fresh(9999)
-	wallRing(8, function(x, z) return x == 0 and z == 8 end)
-	enemy("Ram", 0, -12)
-	Mock.advance(12)
-	eq(count(BuildingServer.Buildings), 62, "số tường")
+	for _, case in ipairs({ { "Ram", 50 }, { "ArmoredRam", 100 } }) do
+		CombatAI.ClearAll()
+		BuildingServer.ClearAll()
+		local wall = place("StoneWall", 0, -8)
+		enemy(case[1], 0, -11)
+		Mock.advance(4)
+		local lost = wall.maxHealth - wall.health
+		assert(lost > 0 and lost % case[2] == 0, case[1] .. " gây " .. lost)
+	end
 end)
-test("cung thủ địch bắn công trình trong tầm", function()
+test("cung thủ: địch bắn công trình trong tầm, ta bắn qua tường", function()
 	fresh(9999)
-	local tower = place("House", 0, -10)
-	enemy("Archer", 0, -13)
+	local house = place("House", 0, -10)
+	enemy("Archer", 0, -15)
 	Mock.advance(5)
-	assert(tower.health < tower.maxHealth)
-end)
-test("tháp tên hạ địch, có vàng thưởng; tháp phép sát thương lan", function()
-	fresh(9999)
-	place("ArrowTower", 0, -8)
-	enemy("Raider", 0, -14)
-	local gold = Economy.Get(player)
-	Mock.advance(8)
-	eq(#CombatAI.Units.Enemy, 0, "địch còn lại")
-	eq(Economy.Get(player), gold + 6, "vàng thưởng")
+	assert(house.health < house.maxHealth)
+	CombatAI.ClearAll()
 	BuildingServer.ClearAll()
-	place("MageTower", 0, -8)
-	local a, b = enemy("Brute", 0, -13), enemy("Brute", 0, -13)
-	Mock.advance(1.5)
-	assert(a.health < a.maxHealth and b.health < b.maxHealth, "không lan")
+	wallRing(8)
+	ally("Archer", 0, -6)
+	local target = enemy("Spearman", 0, -13)
+	Mock.advance(2)
+	assert(target.health < target.maxHealth, "không bắn qua tường")
 end)
-test("doanh trại sinh lính có giới hạn và lính giao chiến", function()
+test("tháp cung hạ địch, có vàng thưởng", function()
 	fresh(9999)
-	local barracks = place("Barracks", 0, -10)
-	Mock.advance(45)
-	eq(#CombatAI.Units.Ally, 3, "số lính")
-	eq(barracks.alive, 3, "alive")
-	if phase() == "Build" then Mock.advance(16) end
-	wipeWave()
-	barracks.alive = 0
-	BuildingServer.Upgrade(player, barracks.model)
+	place("StoneTower", 0, -8)
+	enemy("Farmer", 0, -14)
+	local gold = Economy.Get(player)
+	Mock.advance(4)
+	eq(#CombatAI.Units.Enemy, 0, "địch còn lại")
+	assert(Economy.Get(player) > gold, "vàng thưởng")
 end)
 test("nhà dân sinh vàng", function()
 	fresh(80)
 	place("House", 10, 10)
 	Mock.advance(20.5)
-	eq(Economy.Get(player), 14, "vàng")
-end)
-test("hố dầu: làm chậm, châm lửa gây sát thương, có hồi chiêu", function()
-	fresh(9999)
-	local pit = place("TarPit", 0, -12)
-	local slowed, normal = enemy("Brute", 0, -12), enemy("Brute", 6, -12)
-	Mock.advance(0.1)
-	local s0, n0 = slowed.position.Z, normal.position
-	Mock.advance(0.25)
-	assert((slowed.position.Z - s0) < (normal.position - n0).Magnitude * 0.7, "không chậm")
-	Remotes.UseSkill:FireServer("IgniteTar", pit.model)
-	Mock.advance(1)
-	assert(slowed.health < slowed.maxHealth, "không cháy")
-	local ready = pit.model:GetAttribute("ReadyAt")
-	Remotes.UseSkill:FireServer("IgniteTar")
-	eq(pit.model:GetAttribute("ReadyAt"), ready, "hồi chiêu")
-end)
-test("mưa tên gây sát thương vùng và có hồi chiêu", function()
-	fresh(0)
-	local inside, outside = enemy("Ram", 0, -20), enemy("Ram", 15, -20)
-	Remotes.UseSkill:FireServer("ArrowRain", Vector3.new(0, 0, -78))
-	Mock.advance(3.2)
-	assert(inside.health < inside.maxHealth) eq(outside.health, outside.maxHealth, "ngoài vùng")
-	local hp = inside.health
-	Remotes.UseSkill:FireServer("ArrowRain", inside.position)
-	Mock.advance(3)
-	eq(inside.health, hp, "hồi chiêu")
+	eq(Economy.Get(player), 12, "vàng")
 end)
 
 print("== Trận đấu đầy đủ")
-local function playUntilEnd(onBuild, limit)
+test("thành có sẵn chịu được đêm đầu; sáng ra được hồi phục và nhận thưởng", function()
+	fresh(nil, true)
+	Remotes.StartWave:FireServer()
+	local weather = State:GetAttribute("Weather")
+	assert(weather == "Clear" or weather == "Storm" or weather == "Fog", "thời tiết đêm")
+	while phase() == "Wave" do Mock.advance(1) end
+	eq(phase(), "Build") eq(State:GetAttribute("Night"), 1) eq(player:GetAttribute("BestNight"), 1)
+	for _, b in pairs(BuildingServer.Buildings) do eq(b.health, b.maxHealth, "sửa chữa") end
+	assert(Economy.Get(player) > GameConfig.START_GOLD + WaveConfig.Reward(1), "thưởng")
+end)
+
+local function playUntilEnd(onSecond, limit)
 	local t = 0
 	while phase() == "Build" or phase() == "Wave" do
-		if onBuild then onBuild() end
+		if onSecond then onSecond() end
 		Mock.advance(1)
 		t = t + 1
-		assert(t < (limit or 3000), "trận không kết thúc, phase " .. phase() .. " đợt " .. State:GetAttribute("Wave"))
+		assert(t < (limit or 9000), "trận không kết thúc, phase " .. phase() .. " đêm " .. State:GetAttribute("Night"))
 	end
 	return t
 end
-test("không phòng thủ: thua", function()
-	fresh()
-	playUntilEnd()
-	eq(phase(), "Lose", "kết quả")
-	eq(#CombatAI.Units.Enemy, 0, "địch còn lại")
+test("bỏ mặc không phòng thủ: thua", function()
+	fresh(nil, true)
+	playUntilEnd(function() if phase() == "Build" then Remotes.StartWave:FireServer() end end)
+	print("       thua ở đêm " .. State:GetAttribute("Night"))
+	eq(phase(), "Lose", "kết quả") eq(#CombatAI.Units.Enemy, 0, "địch còn lại")
 end)
 
--- Bot chơi như người mới biết chơi: ưu tiên kinh tế sớm, rải tháp theo các cổng mở, nâng cấp dần.
-local function makeBot(stageIndex)
-	local dirs = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }
-	local plan = { { "House", -6, 5 }, { "House", 5, 5 } }
-	local gates = WaveConfig.Stages[stageIndex].gates
-	local function at(dir, forward, side) -- ô theo hướng cổng
-		local d = dirs[dir]
-		return d[1] * forward + d[2] * side, d[2] * forward + d[1] * side
+-- Bot chơi như người chơi bình thường: kinh tế sớm, lính cung kèm khiên giáo, nâng cấp dần, xây lại chỗ vỡ.
+local function makeBot()
+	local fort = {}
+	local branch = { ArcherSchool = "Damage", InfantrySchool = "Defense" }
+	for _, b in pairs(BuildingServer.Buildings) do table.insert(fort, { b.type, b.cells[1].x, b.cells[1].z }) end
+	local houses = { { -7, 4 }, { 6, 4 }, { -7, -6 }, { 6, -6 }, { -7, 6 }, { 6, 6 } }
+	local recruits, lastNight = 0, -1
+	local lowest, seconds = math.huge, 0 -- máu Lâu Đài thấp nhất và độ dài đêm vừa qua
+	local function gold() return Economy.Get(player) end
+	local function soldiers() return player:GetAttribute("ArmyCount") or 0 end
+	local function countType(typeName)
+		local n = 0
+		for _, b in pairs(BuildingServer.Buildings) do if b.type == typeName then n = n + 1 end end
+		return n
 	end
-	local function add(typeName, forward, side)
-		for _, g in ipairs(gates) do local x, z = at(g, forward, side) table.insert(plan, { typeName, x, z }) end
+	local function recruit()
+		local elite = CastleServer.Level >= GameConfig.ELITE_CASTLE_LEVEL
+		local names = elite and { "RoyalArcher", "RoyalArcher", "Knight", "Halberdier" } or { "Archer", "Archer", "Swordsman", "Spearman" }
+		local gates = WaveConfig.Gates(State:GetAttribute("Night") + 1)
+		local cell = GameConfig.SPAWN_CELLS[gates[recruits % #gates + 1]]
+		local name = names[math.floor(recruits / #gates) % 4 + 1]
+		if soldiers() >= CastleServer.Stats().armyCap or gold() < UnitConfig.Types[name].cost then return false end
+		local dx, dz = cell.x / 29, cell.z / 29
+		local side = (math.floor(recruits / 4) % 7 - 3) * 3.5
+		local depth = UnitConfig.Types[name].ranged and 21 or 26
+		recruits = recruits + 1
+		return (ArmyServer.Buy(player, name, Vector3.new(dx * depth + dz * side, 0, dz * depth + dx * side)))
 	end
-	local steps = { { "ArrowTower", 7, 2 }, { "ArrowTower", 7, -2 }, { "TarPit", 11, 0 }, { "MageTower", 6, 3 }, { "Barracks", 9, 4 },
-		{ "ArrowTower", 8, -4 }, { "MageTower", 6, -3 }, { "TarPit", 12, 0 }, { "ArrowTower", 8, 3 }, { "Wall", 12, 2 }, { "Wall", 12, -2 } }
-	for i, s in ipairs(steps) do
-		add(s[1], s[2], s[3])
-		if i == 3 then table.insert(plan, { "House", -6, -6 }) table.insert(plan, { "House", 5, -6 }) end
-	end
-	local nextStep, tick = 1, 0
-	return function()
-		tick = tick + 1
-		while plan[nextStep] do
-			local s = plan[nextStep]
-			local cost = BuildingConfig.Types[s[1]].levels[1].cost
-			if Economy.Get(player) < cost then return end
-			if not BuildingServer.Place(player, s[1], s[2], s[3], 0) and phase() == "Wave" then break end
-			nextStep = nextStep + 1
+	local function invest(night)
+		if night >= 2 and countType("ArcherSchool") == 0 then BuildingServer.Place(player, "ArcherSchool", -7, 1, 0) end
+		if night >= 4 and countType("InfantrySchool") == 0 then BuildingServer.Place(player, "InfantrySchool", 6, 1, 0) end
+		for _, typeName in ipairs({ "House", "ArcherSchool", "InfantrySchool" }) do
+			for _, b in pairs(BuildingServer.Buildings) do
+				local stats = b.type == typeName and BuildingConfig.GetStats(b.config, b.level + 1, b.branch or branch[typeName])
+				if stats and stats.cost < gold() * 0.7 then BuildingServer.Upgrade(player, b.model, branch[typeName]) end
+			end
 		end
-		if not plan[nextStep] then
-			for _, typeName in ipairs({ "House", "MageTower", "ArrowTower", "Barracks", "TarPit" }) do
-				for _, b in pairs(BuildingServer.Buildings) do
-					if b.type == typeName and b.level < 3 and Economy.Get(player) >= b.config.levels[b.level + 1].cost then
-						BuildingServer.Upgrade(player, b.model)
-						return
-					end
+		while recruit() do end
+		for _, spot in ipairs(fort) do
+			local b = BuildingServer.GetAt(spot[2], spot[3])
+			if b and b.config.upgradesTo and gold() > 250 and night >= 5 and BuildingServer.Upgrade(player, b.model) then spot[1] = b.type end
+		end
+		if night >= 8 and gold() > 700 then -- vàng dư thì thêm một vòng tháp đá phía trong tường
+			for offset = -6, 6, 2 do
+				for _, c in ipairs({ { offset, -7 }, { offset, 7 }, { 7, offset }, { -7, offset } }) do
+					if offset ~= 0 and gold() > 500 then BuildingServer.Place(player, "StoneTower", c[1], c[2], 0) end
 				end
 			end
 		end
-		if phase() == "Wave" and tick % 5 == 0 then
-			Remotes.UseSkill:FireServer("IgniteTar")
-			local target = CombatAI.Units.Enemy[1]
-			if target then Remotes.UseSkill:FireServer("ArrowRain", target.position) end
+		local level = player:GetAttribute("CommanderLevel")
+		if night >= 6 and (GameConfig.Commander.costs[level] or 1e9) < gold() * 0.5 then Remotes.UpgradeCommander:FireServer() end
+		if CastleServer.Level >= GameConfig.ELITE_CASTLE_LEVEL and gold() > 400 then -- thay dần lính cơ bản bằng lính cao cấp
+			for _, u in ipairs(CombatAI.Units.Ally) do
+				if u.config.cost and not u.config.elite then
+					ArmyServer.Dismiss(player, u.model)
+					recruit()
+					break
+				end
+			end
+		end
+	end
+	local function rebuild()
+		for _, spot in ipairs(fort) do
+			if not BuildingServer.GetAt(spot[2], spot[3]) then BuildingServer.Place(player, spot[1], spot[2], spot[3], 0) end
+		end
+	end
+	local function buildStep(night)
+		rebuild()
+		if soldiers() < math.min(CastleServer.Stats().armyCap, 5 + night) then recruit() end
+		if countType("House") < math.min(6, 2 + night) then
+			for _, h in ipairs(houses) do
+				if not BuildingServer.GetAt(h[1], h[2]) and BuildingServer.Place(player, "House", h[1], h[2], 0) then break end
+			end
+		end
+		local castleNight = ({ 3, 7, 14, 22 })[CastleServer.Level]
+		local saving = castleNight and night >= castleNight
+		if saving then CastleServer.Upgrade(player) end
+		if not saving or gold() > 1200 then invest(night) end
+	end
+	return function()
+		if phase() == "Wave" then
+			lowest, seconds = math.min(lowest, CastleServer.Health), seconds + 1
+			if gold() > 300 then recruit() end -- tuyển bù lính đã ngã ngay trong đêm
+			if gold() > 1000 and seconds % 5 == 0 then rebuild() end -- xây lại chỗ tường vỡ
+			if #CombatAI.Units.Enemy > 5 then Remotes.UseSkill:FireServer("Faith") end
+			local commander = CommanderServer.Get(player)
+			if commander and commander.health < commander.maxHealth * 0.6 then Remotes.UseSkill:FireServer("Blessing") end
+			return
+		end
+		local night = State:GetAttribute("Night")
+		if VERBOSE and night ~= lastNight then
+			print(("       sau đêm %d: vàng %d, lính %d, Lâu Đài cấp %d máu thấp nhất %d, chỉ huy %d, công trình %d, đêm dài %ds"):format(night, gold(), soldiers(),
+				CastleServer.Level, math.floor(math.min(lowest, 1e6)), player:GetAttribute("CommanderLevel"), count(BuildingServer.Buildings), seconds))
+			lowest, seconds = math.huge, 0
+		end
+		lastNight = night
+		for _ = 1, 12 do -- vài quyết định mỗi giây
+			local before = gold()
+			buildStep(night)
+			if gold() == before then break end
 		end
 	end
 end
-for stageIndex, stage in ipairs(WaveConfig.Stages) do
-	test("màn " .. stageIndex .. " thắng được với lối chơi hợp lý", function()
-		eq(player:GetAttribute("UnlockedStage"), stageIndex, "màn đã mở")
-		fresh(nil, stageIndex)
-		local time = playUntilEnd(makeBot(stageIndex))
-		print(("       %s ở đợt %d/%d sau %d giây, Nhà Chính %d/%d"):format(phase(), State:GetAttribute("Wave"), #stage.waves, time,
-			math.floor(keep:GetAttribute("Health")), keep:GetAttribute("MaxHealth")))
-		eq(phase(), "Win", "kết quả")
-	end)
-end
+test("thắng được đủ 50 đêm với lối chơi hợp lý", function()
+	fresh(nil, true)
+	local wins = player:GetAttribute("Wins")
+	local time = playUntilEnd(makeBot())
+	print(("       %s ở đêm %d/50 sau %d phút, Lâu Đài %d/%d"):format(phase(), State:GetAttribute("Night"), math.floor(time / 60),
+		math.floor(CastleServer.Health), keep:GetAttribute("MaxHealth")))
+	eq(phase(), "Win", "kết quả") eq(State:GetAttribute("Night"), 50) eq(player:GetAttribute("Wins"), wins + 1)
+end)
 
-print("== Lưu tiến trình")
+print("== Lưu thành tích")
 test("đã lưu, tải lại đúng cho người chơi quay lại", function()
 	Mock.advance(1)
 	local data = Mock.store.player_101
-	eq(data.unlockedStage, 3, "màn") eq(data.wins, 3, "thắng") eq(data.bestWaves[3], 10, "đợt") assert(data.kills > 100)
-	Mock.store.player_303 = { unlockedStage = 2, bestWaves = { 6 }, kills = 5 }
+	eq(data.bestNight, player:GetAttribute("BestNight"), "đêm") assert(data.kills > 10)
+	Mock.store.player_303 = { bestNight = 12, wins = 2, kills = 5 }
 	local p = Mock.addPlayer("Back", 303)
 	Mock.advance(0.5)
-	eq(p:GetAttribute("UnlockedStage"), 2, "màn") eq(p:GetAttribute("BestWave1"), 6, "kỷ lục")
+	eq(p:GetAttribute("BestNight"), 12, "kỷ lục") eq(p:GetAttribute("Wins"), 2)
 	Mock.removePlayer(p)
 	Mock.advance(0.5)
 end)
 test("DataStore lỗi: vẫn chơi được và không ghi đè dữ liệu cũ", function()
-	Mock.store.player_404 = { unlockedStage = 3, bestWaves = {}, kills = 9 }
+	Mock.store.player_404 = { bestNight = 30, kills = 9 }
 	Mock.storeFails = true
 	local p = Mock.addPlayer("Unlucky", 404)
 	Mock.advance(5)
@@ -382,7 +639,7 @@ test("DataStore lỗi: vẫn chơi được và không ghi đè dữ liệu cũ"
 	eq(p:GetAttribute("DataUnavailable"), true, "cờ báo")
 	Mock.removePlayer(p)
 	Mock.advance(1)
-	eq(Mock.store.player_404.unlockedStage, 3, "dữ liệu cũ")
+	eq(Mock.store.player_404.bestNight, 30, "dữ liệu cũ")
 end)
 
 print("== Client")
@@ -396,7 +653,7 @@ local function click()
 	UIS.InputEnded:Fire(input(Enum.UserInputType.MouseButton1), false)
 	Mock.advance(0.1, true)
 end
--- Đưa chuột tới điểm trên mặt đất bằng cách dò ngược từ tia camera.
+-- Đưa chuột tới điểm (x, y, z) bằng cách dò ngược từ tia camera.
 local function aim(x, z, y)
 	local best, bestDistance = nil, math.huge
 	for sx = 0, 1280, 8 do for sy = 0, 720, 8 do
@@ -414,35 +671,90 @@ test("mọi LocalScript chạy không lỗi", function()
 	Mock.run(gui.HUD.HUDController)
 	Mock.run(gui.BuildMenu.BuildMenuController)
 	Mock.advance(1, true)
-	eq(gui.HUD.StageMenu.Visible, true, "menu hiện") eq(gui.BuildMenu.Enabled, false, "thanh xây ẩn")
+	eq(gui.HUD.StartMenu.Visible, true, "menu hiện") eq(gui.BuildMenu.Enabled, false, "cửa hàng ẩn")
 end)
-test("bấm nút chọn màn, bấm phím 1 rồi click để xây tường", function()
-	Mock.gui(gui.HUD, "Màn 1").Activated:Fire()
+test("bấm Chơi, phím 1 rồi click để xây tường, phím 2 đặt đè tường đá", function()
+	Mock.gui(gui.HUD, "Play").Activated:Fire()
 	Mock.advance(0.2, true)
-	eq(phase(), "Build", "phase") eq(gui.HUD.StageMenu.Visible, false, "menu ẩn") eq(gui.BuildMenu.Enabled, true, "thanh xây")
+	eq(phase(), "Build", "phase") eq(gui.HUD.StartMenu.Visible, false, "menu ẩn") eq(gui.BuildMenu.Enabled, true, "cửa hàng")
+	BuildingServer.ClearAll()
+	Economy.Set(player, 320)
 	aim(24, 8)
 	press("One")
 	assert(workspace:FindFirstChild("Ghost"), "không có bóng mờ")
 	eq(workspace.Ghost.Highlight.FillColor.G > 0.8, true, "bóng phải xanh")
 	click()
-	assert(BuildingServer.GetAt(6, 2), "chưa xây được")
+	eq(BuildingServer.GetAt(6, 2).type, "WoodWall", "xây")
 	eq(workspace.Ghost.Highlight.FillColor.G < 0.5, true, "bóng phải đỏ trên ô đã xây")
+	press("Two")
+	eq(workspace.Ghost.Highlight.FillColor.G > 0.8, true, "tường đá đặt đè được")
+	click()
+	eq(BuildingServer.GetAt(6, 2).type, "StoneWall", "đặt đè")
 	press("X")
 	assert(not workspace:FindFirstChild("Ghost"), "bóng mờ chưa mất")
 end)
-test("click chọn công trình, nâng cấp và bán bằng nút", function()
-	aim(24, 8, 7)
+test("chọn tháp gỗ, nâng thành đá bằng nút (vẫn giữ lựa chọn), rồi bán", function()
+	Economy.Set(player, 500)
+	place("WoodTower", 6, 4)
+	aim(24, 16, 8)
 	click()
-	local info = gui.BuildMenu.BuildingInfo
+	local info = gui.BuildMenu.SelectionInfo
 	eq(info.Visible, true, "bảng thông tin")
-	Mock.gui(info, "Nâng cấp").Activated:Fire()
+	Mock.gui(info, "Nâng thành").Activated:Fire()
 	Mock.advance(0.1, true)
-	eq(BuildingServer.GetAt(6, 2).level, 2, "cấp")
+	eq(BuildingServer.GetAt(6, 4).type, "StoneTower") eq(info.Visible, true, "vẫn đang chọn")
 	Mock.gui(info, "Bán").Activated:Fire()
 	Mock.advance(0.2, true)
-	assert(not BuildingServer.GetAt(6, 2)) eq(info.Visible, false, "bảng ẩn")
+	assert(not BuildingServer.GetAt(6, 4)) eq(info.Visible, false, "bảng ẩn")
+end)
+test("trường cung thủ hiện hai nút nhánh trước khi lên cấp 4", function()
+	Economy.Set(player, 9999)
+	local school = place("ArcherSchool", 6, 6)
+	BuildingServer.Upgrade(player, school.model)
+	BuildingServer.Upgrade(player, school.model)
+	aim(26, 26, 2)
+	click()
+	local info = gui.BuildMenu.SelectionInfo
+	Mock.gui(info, "Nhánh Sát thương")
+	Mock.gui(info, "Nhánh Tấn công nhanh").Activated:Fire()
+	Mock.advance(0.1, true)
+	eq(school.branch, "Speed") eq(school.level, 4)
+	press("X")
+	BuildingServer.Sell(player, school.model)
+end)
+test("sang thẻ quân lính, mua cung thủ, di chuyển lính, điều chỉ huy, tập hợp", function()
+	press("B")
+	press("Four")
+	aim(40, 40)
+	Mock.advance(0.1, true)
+	assert(workspace:FindFirstChild("Ghost"), "bóng lính")
+	click()
+	press("X")
+	eq(player:GetAttribute("ArmyCount"), 1, "đã mua")
+	local unit
+	for _, u in ipairs(CombatAI.Units.Ally) do if u.type == "Archer" then unit = u end end
+	aim(unit.position.X, unit.position.Z, 2.5)
+	click()
+	local info = gui.BuildMenu.SelectionInfo
+	eq(info.Visible, true, "thông tin lính")
+	Mock.gui(info, "Di chuyển").Activated:Fire()
+	Mock.advance(0.1, true)
+	aim(40, 30)
+	click()
+	Mock.advance(5, true)
+	assert(math.abs(unit.position.Z - 30) < 4, "lính chưa tới, z=" .. unit.position.Z)
+	press("C")
+	aim(20, -20)
+	click()
+	assert(math.abs(CommanderServer.Get(player).home.X - 20) < 4, "chỉ huy")
+	press("T")
+	aim(0, -40)
+	click()
+	assert(unit.home.Z < -30, "tập hợp")
+	press("B")
 end)
 test("giữ chuột kéo để xây nhiều ô", function()
+	BuildingServer.ClearAll()
 	Economy.Set(player, 500)
 	press("One")
 	aim(24, 24)
@@ -455,20 +767,32 @@ test("giữ chuột kéo để xây nhiều ô", function()
 	eq(count(BuildingServer.Buildings), 3, "số tường")
 	press("X")
 end)
-test("cả trận có render: hoạt ảnh, hiệu ứng, thanh máu, kỹ năng", function()
-	Economy.Set(player, 5000)
-	for _, b in ipairs({ { "ArrowTower", 2, -8 }, { "MageTower", -2, -8 }, { "Gate", 0, -10 }, { "Barracks", 4, -12 }, { "TarPit", 0, -14 }, { "House", 8, -8 } }) do
+test("cả đêm có render: hoạt ảnh, hiệu ứng, thanh máu, kỹ năng, thời tiết", function()
+	Economy.Set(player, 9999)
+	for _, b in ipairs({ { "WoodTower", 2, -8 }, { "StoneTower", -2, -8 }, { "StoneGate", 0, -10 }, { "WoodGate", 4, -10 }, { "House", 8, -8 }, { "InfantrySchool", 12, 4 } }) do
 		place(b[1], b[2], b[3])
 	end
-	Mock.gui(gui.HUD, "Gọi đợt").Activated:Fire()
+	Mock.gui(gui.HUD, "UpgradeCastle").Activated:Fire()
+	Mock.gui(gui.HUD, "UpgradeCastle").Activated:Fire()
+	eq(CastleServer.Level, 3, "nâng Lâu Đài bằng nút")
+	for i, name in ipairs(UnitConfig.Order) do assert(ArmyServer.Buy(player, name, at(i - 5, -13))) end
+	Mock.gui(gui.HUD, "Gọi đêm").Activated:Fire()
 	eq(phase(), "Wave", "phase")
-	Mock.advance(8, true)
-	press("G") aim(0, -60) click()
-	assert(player:GetAttribute("ArrowRainReadyAt") > 0, "chưa dùng được Mưa Tên")
+	for i, name in ipairs(UnitConfig.Order) do enemy(name, i - 5, -20) end
+	enemy("Ram", 0, -18)
+	enemy("ArmoredRam", 1, -19)
+	Mock.advance(4, true)
+	press("G")
 	press("F")
-	enemy("Ram", 0, -16) enemy("Warlord", 1, -18)
-	Mock.advance(20, true)
-	press("V") press("V")
+	assert(player:GetAttribute("FaithReadyAt") > 0 and player:GetAttribute("BlessingReadyAt") > 0, "kỹ năng")
+	for _, weather in ipairs({ "Storm", "Fog", "Cloudy", "Sunny", "Storm" }) do
+		State:SetAttribute("Weather", weather)
+		Mock.advance(2, true)
+	end
+	eq(workspace.RainCloud.ParticleEmitter.Enabled, true, "mưa")
+	Mock.advance(6, true)
+	press("V")
+	press("V")
 	UIS.InputChanged:Fire(input(Enum.UserInputType.MouseWheel, nil, 1), false)
 	Mock.keys[Enum.KeyCode.W] = true
 	Mock.advance(1, true)
@@ -478,14 +802,14 @@ test("cả trận có render: hoạt ảnh, hiệu ứng, thanh máu, kỹ năng
 	UIS.TouchPinch:Fire({}, 1.2, nil, Enum.UserInputState.Begin, false)
 	UIS.TouchPinch:Fire({}, 1.4, nil, Enum.UserInputState.Change, false)
 	UIS.TouchTapInWorld:Fire(Vector2.new(640, 300), false)
-	Mock.advance(25, true)
+	Mock.advance(10, true)
 end)
 test("thua trận: hiện bảng kết quả, hiệu ứng được dọn", function()
 	CombatAI.KeepDamaged:Fire(1e9)
 	if phase() == "Build" then Remotes.StartWave:FireServer() end
 	Mock.advance(6, true)
-	eq(phase(), "Lose", "phase") eq(gui.HUD.StageMenu.Visible, true, "menu")
-	Mock.advance(8, true)
+	eq(phase(), "Lose", "phase") eq(gui.HUD.StartMenu.Visible, true, "menu")
+	Mock.advance(16, true)
 	eq(#workspace.ClientEffects:GetChildren(), 0, "hiệu ứng sót")
 end)
 test("đóng server: lưu dữ liệu", function()

@@ -48,7 +48,7 @@ function EconomyManager.TrySpend(player, cost)
 	return true
 end
 
--- Thưởng wave: mỗi người nhận đủ.
+-- Thưởng qua đêm: mỗi người nhận đủ.
 function EconomyManager.AwardAll(amount)
 	for _, player in ipairs(Players:GetPlayers()) do
 		EconomyManager.Add(player, amount)

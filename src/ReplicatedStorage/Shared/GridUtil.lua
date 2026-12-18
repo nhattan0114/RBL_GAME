@@ -48,12 +48,12 @@ function GridUtil.IsBuildable(cx, cz)
 	end
 	local reserved = GameConfig.KEEP_RESERVED_CELLS
 	if math.abs(cx) <= reserved and math.abs(cz) <= reserved then
-		return false, "Quá sát Nhà Chính"
+		return false, "Quá sát Lâu Đài"
 	end
 	return true
 end
 
--- Khoảng cách từ một điểm tới mép Nhà Chính.
+-- Khoảng cách từ một điểm tới mép Lâu Đài.
 function GridUtil.DistanceToKeep(pos)
 	local half = (GameConfig.KEEP_HALF_CELLS + 0.5) * GRID
 	local dx = math.max(math.abs(pos.X) - half, 0)
@@ -61,7 +61,7 @@ function GridUtil.DistanceToKeep(pos)
 	return math.sqrt(dx * dx + dz * dz)
 end
 
--- Điểm gần nhất trên vành trống quanh Nhà Chính: đích tìm đường của địch.
+-- Điểm gần nhất trên vành trống quanh Lâu Đài: đích tìm đường của địch.
 function GridUtil.KeepGoalFrom(pos)
 	local ring = GameConfig.KEEP_RESERVED_CELLS * GRID
 	local x = math.clamp(pos.X, -ring, ring)

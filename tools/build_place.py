@@ -20,7 +20,10 @@ PROPERTY_TYPES = {
     "ClockTime": "float",
     "Brightness": "float",
     "DisplayOrder": "int",
+    "Technology": "token",
 }
+# Thuộc tính kiểu Enum được ghi bằng số trong XML.
+ENUM_VALUES = {"Technology": {"ShadowMap": 3, "Future": 4}}
 
 
 class Writer:
@@ -73,7 +76,10 @@ class Writer:
             if not key.startswith("$"):
                 children.append(lambda k=key, v=value: self.node(k, v, service_child))
         class_name = node.get("$className") or (name if is_service else "Folder")
-        properties = {k: (PROPERTY_TYPES[k], v) for k, v in node.get("$properties", {}).items()}
+        properties = {
+            k: (PROPERTY_TYPES[k], ENUM_VALUES.get(k, {}).get(v, v) if isinstance(v, str) else v)
+            for k, v in node.get("$properties", {}).items()
+        }
         self.item(class_name, name, properties, children)
 
 

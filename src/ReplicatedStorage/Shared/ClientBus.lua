@@ -2,10 +2,11 @@
 local Signal = require(script.Parent.Signal)
 
 local ClientBus = {
-	BuildRequested = Signal.new(), -- (typeName | nil) chọn/hủy công trình để đặt
-	SkillRequested = Signal.new(), -- (skillName) bắt đầu ngắm hoặc kích hoạt kỹ năng
-	ModeChanged = Signal.new(), -- (mode, name): "None" | "Build" | "Skill"
-	SelectionChanged = Signal.new(), -- (model | nil) công trình đang được chọn
+	BuildRequested = Signal.new(), -- (typeName) chọn/hủy công trình để đặt
+	UnitRequested = Signal.new(), -- (typeName) chọn/hủy lính để mua
+	OrderRequested = Signal.new(), -- ("Commander" | "Rally" | "Unit") chọn điểm đến cho quân
+	ModeChanged = Signal.new(), -- (mode, name): "None" | "Build" | "Recruit" | "Order"
+	SelectionChanged = Signal.new(), -- (model | nil) công trình hoặc lính đang được chọn
 	Notify = Signal.new(), -- (text, isError)
 }
 

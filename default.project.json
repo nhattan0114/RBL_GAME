@@ -10,7 +10,7 @@
       "Allies": { "$className": "Folder" }
     },
     "Lighting": {
-      "$properties": { "ClockTime": 15, "Brightness": 2.5, "GlobalShadows": true }
+      "$properties": { "ClockTime": 14.3, "Brightness": 2.6, "GlobalShadows": true, "Technology": "ShadowMap" }
     },
     "ReplicatedStorage": {
       "Configs": { "$path": "src/ReplicatedStorage/Configs" },
@@ -23,7 +23,13 @@
         "UpgradeBuilding": { "$className": "RemoteEvent" },
         "SellBuilding": { "$className": "RemoteEvent" },
         "StartWave": { "$className": "RemoteEvent" },
-        "SelectStage": { "$className": "RemoteEvent" },
+        "StartGame": { "$className": "RemoteEvent" },
+        "BuyUnit": { "$className": "RemoteEvent" },
+        "MoveUnit": { "$className": "RemoteEvent" },
+        "RallyArmy": { "$className": "RemoteEvent" },
+        "DismissUnit": { "$className": "RemoteEvent" },
+        "UpgradeCastle": { "$className": "RemoteEvent" },
+        "UpgradeCommander": { "$className": "RemoteEvent" },
         "UseSkill": { "$className": "RemoteEvent" },
         "Effect": { "$className": "RemoteEvent" },
         "Notify": { "$className": "RemoteEvent" }

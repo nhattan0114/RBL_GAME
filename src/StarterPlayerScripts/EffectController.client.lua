@@ -137,7 +137,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
--- Xoay nỏ/quả cầu trên tháp về phía mục tiêu.
+-- Xoay cung trên tháp về phía mục tiêu.
 local function aimTower(data)
 	local turret = data.tower and data.tower:FindFirstChild("Turret")
 	if turret then
@@ -156,23 +156,66 @@ function handlers.Arrow(data)
 	playSound("Arrow", data.from)
 end
 
-function handlers.Magic(data)
-	local color = Color3.fromRGB(170, 110, 255)
-	local orb = newPart(Vector3.new(1.6, 1.6, 1.6), CFrame.new(data.from), color, Enum.Material.Neon)
-	orb.Shape = Enum.PartType.Ball
-	launch(orb, data.from, data.to, data.speed, 3, function()
-		shockwave(data.to, data.radius, color)
-		burst(data.to, { texture = SPARKLE, color = color, count = 18, size = 1.4, speed = 14 })
-		playSound("Explosion", data.to)
-	end)
-	playSound("Magic", data.from)
-end
-
 function handlers.Melee(data)
 	burst(data.position + Vector3.new(0, 2.5, 0), {
 		texture = SPARKLE, color = Color3.fromRGB(255, 225, 170), count = 4, size = 0.6, lifetime = 0.3,
 	})
 	playSound("Melee", data.position)
+end
+
+-- Khiên đỡ được mũi tên.
+function handlers.Block(data)
+	burst(data.position + Vector3.new(0, 3, 0), {
+		texture = SPARKLE, color = Color3.fromRGB(190, 215, 255), count = 6, size = 0.8, lifetime = 0.35, speed = 12,
+	})
+	playSound("Block", data.position)
+end
+
+function handlers.Recruit(data)
+	shockwave(data.position, 3, Color3.fromRGB(120, 170, 255))
+	playSound("Recruit", data.position)
+end
+
+function handlers.Order(data)
+	shockwave(data.position, 4, GOLD, 0.6)
+	playSound("Sell", data.position)
+end
+
+-- Đức Tin: hào quang quanh chỉ huy và tia sáng trên lính, tháp trong suốt thời gian hiệu lực.
+function handlers.Faith(data)
+	shockwave(data.position, 60, GOLD, 1)
+	playSound("Skill")
+	task.spawn(function()
+		local finish = os.clock() + data.duration
+		while os.clock() < finish do
+			local blessed = workspace.Allies:GetChildren()
+			for _, model in ipairs(workspace.Buildings:GetChildren()) do
+				if model:FindFirstChild("Turret") then
+					table.insert(blessed, model)
+				end
+			end
+			-- Mỗi nhịp chỉ phát trên một số đơn vị để không quá nhiều hạt.
+			for _ = 1, math.min(#blessed, 14) do
+				local root = blessed[math.random(1, #blessed)].PrimaryPart
+				if root then
+					burst(root.Position + Vector3.new(0, 4, 0), { texture = SPARKLE, color = GOLD, count = 4, size = 0.9, speed = 5, lifetime = 0.8 })
+				end
+			end
+			task.wait(0.4)
+		end
+	end)
+end
+
+function handlers.Blessing(data)
+	local green = Color3.fromRGB(150, 240, 160)
+	shockwave(data.position, data.radius, green, 0.8)
+	for index = 0, 7 do
+		local angle = index * math.pi / 4
+		burst(data.position + Vector3.new(math.cos(angle) * data.radius * 0.6, 2, math.sin(angle) * data.radius * 0.6), {
+			texture = SPARKLE, color = green, count = 8, size = 1.2, speed = 6, lifetime = 1.1,
+		})
+	end
+	playSound("Skill", data.position)
 end
 
 function handlers.Slam(data)
@@ -182,12 +225,11 @@ end
 
 function handlers.Death(data)
 	burst(data.position + Vector3.new(0, 2, 0), {
-		color = Color3.fromRGB(120, 110, 100),
-		count = data.boss and 40 or 8,
-		size = data.boss and 5 or 2,
+		color = Color3.fromRGB(150, 140, 126),
+		count = data.siege and 30 or 8,
+		size = data.siege and 4 or 2,
 	})
-	if data.boss then
-		shockwave(data.position, 16, GOLD, 0.8)
+	if data.siege then
 		playSound("Collapse", data.position)
 	end
 end
@@ -198,7 +240,7 @@ function handlers.Build(data)
 end
 
 function handlers.Upgrade(data)
-	shockwave(data.position, 5, GOLD)
+	shockwave(data.position, data.big and 26 or 5, GOLD, data.big and 0.9 or nil)
 	burst(data.position + Vector3.new(0, 5, 0), { texture = SPARKLE, color = GOLD, count = 20, size = 1, speed = 10 })
 	playSound("Upgrade", data.position)
 end
@@ -232,41 +274,6 @@ function handlers.Income(data)
 	label.Parent = billboard
 	TweenService:Create(holder, TweenInfo.new(1.2), { CFrame = holder.CFrame + Vector3.new(0, 4, 0) }):Play()
 	Debris:AddItem(holder, 1.2)
-end
-
-function handlers.Ignite(data)
-	local zone = newPart(Vector3.new(0.2, data.radius * 2, data.radius * 2),
-		CFrame.new(data.position.X, 0.3, data.position.Z) * FLAT, Color3.fromRGB(255, 110, 30), Enum.Material.Neon)
-	zone.Shape = Enum.PartType.Cylinder
-	zone.Transparency = 0.65
-	Debris:AddItem(zone, data.duration)
-	for index = 0, 5 do
-		local angle = index * math.pi * 2 / 5
-		local distance = index == 0 and 0 or data.radius * 0.6
-		local holder = newHolder(data.position + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance))
-		local fire = Instance.new("Fire")
-		fire.Size = 9
-		fire.Heat = 12
-		fire.Parent = holder
-		Debris:AddItem(holder, data.duration)
-	end
-	playSound("Fire", data.position)
-end
-
-function handlers.ArrowRain(data)
-	shockwave(data.position, data.radius, Color3.fromRGB(255, 190, 90), 0.5)
-	task.spawn(function()
-		local finish = os.clock() + data.duration
-		while os.clock() < finish do
-			for _ = 1, 5 do
-				local angle, distance = math.random() * math.pi * 2, math.sqrt(math.random()) * data.radius
-				local to = data.position + Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
-				launchArrow(to + Vector3.new(6, 45, 6), to, 120, 0)
-			end
-			playSound("Arrow", data.position)
-			task.wait(0.07)
-		end
-	end)
 end
 
 function handlers.WaveStart()

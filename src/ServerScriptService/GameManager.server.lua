@@ -1,5 +1,5 @@
 -- Điểm khởi động của server: dựng map, nhận Remote và điều phối trạng thái
--- Menu -> Build -> Wave -> (Build ...) -> Win / Lose.
+-- Menu -> Build (ban ngày) -> Wave (ban đêm) -> (Build ...) -> Win / Lose.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9,14 +9,16 @@ local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local WaveConfig = require(ReplicatedStorage.Configs.WaveConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local AssetFactory = require(Modules.AssetFactory)
-local BarracksServer = require(Modules.BarracksServer)
+local ArmyServer = require(Modules.ArmyServer)
+local Buffs = require(Modules.Buffs)
 local BuildingServer = require(Modules.BuildingServer)
+local CastleServer = require(Modules.CastleServer)
 local CombatAI = require(Modules.CombatAI)
+local CommanderServer = require(Modules.CommanderServer)
 local DataManager = require(Modules.DataManager)
 local EconomyManager = require(Modules.EconomyManager)
 local Effects = require(Modules.Effects)
 local MapBuilder = require(Modules.MapBuilder)
-local SkillServer = require(Modules.SkillServer)
 local TowerAI = require(Modules.TowerAI)
 local WaveManager = require(Modules.WaveManager)
 
@@ -24,22 +26,27 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local GameState = ReplicatedStorage:WaitForChild("GameState")
 
 AssetFactory.BuildAll()
-local keep = MapBuilder.Build()
+CastleServer.Setup(MapBuilder.Build())
 
+-- Thời tiết ngẫu nhiên, đổi vào mỗi sáng và mỗi tối. Chỉ ảnh hưởng hình ảnh.
+local DAY_WEATHER = { "Sunny", "Sunny", "Cloudy", "Storm", "Fog" }
+local NIGHT_WEATHER = { "Clear", "Clear", "Storm", "Fog" }
+
+local random = Random.new()
 local phase = "Menu"
-local stageIndex = 1
-local waveIndex = 0
+local night = 0 -- đêm đang diễn ra hoặc vừa qua
 local timeLeft = 0
-local keepHealth = 1
 
 local function publish()
-	local stage = WaveConfig.Stages[stageIndex]
-	GameState:SetAttribute("Stage", stageIndex)
-	GameState:SetAttribute("Wave", waveIndex)
-	GameState:SetAttribute("TotalWaves", #stage.waves)
+	GameState:SetAttribute("Night", night)
+	GameState:SetAttribute("TotalNights", WaveConfig.TOTAL_NIGHTS)
 	GameState:SetAttribute("TimeLeft", math.ceil(timeLeft))
 	GameState:SetAttribute("EnemiesLeft", phase == "Wave" and WaveManager.Remaining() or 0)
 	GameState:SetAttribute("Phase", phase)
+end
+
+local function rollWeather(options)
+	GameState:SetAttribute("Weather", options[random:NextInteger(1, #options)])
 end
 
 local function isPlaying()
@@ -49,76 +56,96 @@ end
 local function enterBuild(duration)
 	phase = "Build"
 	timeLeft = duration
+	local gates = WaveConfig.Gates(night + 1)
+	local names = {}
+	for _, gate in ipairs(gates) do
+		table.insert(names, GameConfig.GATE_NAMES[gate])
+	end
+	GameState:SetAttribute("NextSoldiers", WaveConfig.SoldierCount(night + 1))
+	GameState:SetAttribute("NextGates", table.concat(names, ", "))
+	MapBuilder.SetActiveCamps(gates)
+	rollWeather(DAY_WEATHER)
 	publish()
 end
 
-local function startStage(index)
-	local stage = WaveConfig.Stages[index]
-	WaveManager.Cancel()
-	SkillServer.Clear()
-	CombatAI.ClearAll()
-	BuildingServer.ClearAll()
-	stageIndex = index
-	waveIndex = 0
-	keepHealth = stage.keepHealth
-	keep:SetAttribute("MaxHealth", keepHealth)
-	keep:SetAttribute("Health", keepHealth)
-	for _, player in ipairs(Players:GetPlayers()) do
-		EconomyManager.Set(player, stage.startGold)
-		SkillServer.ResetPlayer(player)
-	end
-	enterBuild(GameConfig.FIRST_BUILD_TIME)
-	Effects.NotifyAll("Màn " .. index .. ": " .. stage.name .. ". Hãy xây pháo đài!")
+local function setupPlayer(player)
+	EconomyManager.Set(player, GameConfig.START_GOLD)
+	CommanderServer.ResetPlayer(player)
 end
 
-local function startWave()
-	waveIndex = waveIndex + 1
+local function clearField()
+	WaveManager.Cancel()
+	CommanderServer.Clear()
+	CombatAI.ClearAll()
+	Buffs.Clear()
+end
+
+local function startGame()
+	clearField()
+	BuildingServer.ClearAll()
+	CastleServer.Reset()
+	BuildingServer.BuildStarterFort()
+	night = 0
+	for _, player in ipairs(Players:GetPlayers()) do
+		setupPlayer(player)
+	end
+	ArmyServer.PublishCounts()
+	enterBuild(GameConfig.FIRST_BUILD_TIME)
+	Effects.NotifyAll("Hãy sống sót qua " .. WaveConfig.TOTAL_NIGHTS .. " đêm! Mua lính và gia cố thành.")
+end
+
+local function startNight()
+	night = night + 1
 	phase = "Wave"
 	timeLeft = 0
-	WaveManager.StartWave(stageIndex, waveIndex)
+	WaveManager.StartNight(night)
+	rollWeather(NIGHT_WEATHER)
 	publish()
-	Effects.Play("WaveStart", { wave = waveIndex })
+	Effects.Play("WaveStart", { night = night })
 end
 
 local function finish(result)
 	phase = result
 	timeLeft = 0
-	WaveManager.Cancel()
-	SkillServer.Clear()
-	CombatAI.ClearAll()
+	clearField()
 	for _, player in ipairs(Players:GetPlayers()) do
 		if result == "Win" then
-			DataManager.RecordWin(player, stageIndex)
+			DataManager.RecordWin(player)
 		end
 		-- Lưu trong luồng riêng vì DataStore có thể chờ lâu.
 		task.spawn(DataManager.Save, player)
 	end
+	ArmyServer.PublishCounts()
 	publish()
 	Effects.Play(result, {})
 end
 
-local function completeWave()
-	local stage = WaveConfig.Stages[stageIndex]
-	local reward = stage.waves[waveIndex].reward
+local function surviveNight()
+	local reward = WaveConfig.Reward(night) + CastleServer.Stats().tax
 	EconomyManager.AwardAll(reward)
 	for _, player in ipairs(Players:GetPlayers()) do
-		DataManager.RecordWave(player, stageIndex, waveIndex)
+		DataManager.RecordNight(player, night)
 	end
-	if waveIndex >= #stage.waves then
+	if night >= WaveConfig.TOTAL_NIGHTS then
 		finish("Win")
 		return
 	end
-	Effects.NotifyAll("Đã đẩy lùi đợt " .. waveIndex .. "! +" .. reward .. " vàng")
+	BuildingServer.RepairAll()
+	CastleServer.DawnRepair()
+	CombatAI.HealAllies()
+	Effects.NotifyAll("Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, quân và công trình được hồi phục")
 	enterBuild(GameConfig.BUILD_TIME)
 end
 
 ---------------------------------------------------------------- Sự kiện gameplay
 
 BuildingServer.IsAreaOccupied = function(cx, cz, size)
-	for _, unit in ipairs(CombatAI.Units.Enemy) do
-		local ux, uz = GridUtil.ToCell(unit.position.X, unit.position.Z)
-		if ux >= cx and ux < cx + size and uz >= cz and uz < cz + size then
-			return true
+	for _, list in pairs(CombatAI.Units) do
+		for _, unit in ipairs(list) do
+			local ux, uz = GridUtil.ToCell(unit.position.X, unit.position.Z)
+			if ux >= cx and ux < cx + size and uz >= cz and uz < cz + size then
+				return true
+			end
 		end
 	end
 	return false
@@ -131,10 +158,7 @@ CombatAI.EnemyKilled:Connect(function(unit)
 	end
 end)
 
-CombatAI.KeepDamaged:Connect(function(amount)
-	keepHealth = math.max(0, keepHealth - amount)
-	keep:SetAttribute("Health", keepHealth)
-end)
+CombatAI.KeepDamaged:Connect(CastleServer.Damage)
 
 ---------------------------------------------------------------- Remote
 
@@ -176,39 +200,38 @@ bind(Remotes.SellBuilding, whilePlaying(function(player, model)
 	return ok, result
 end))
 
+bind(Remotes.UpgradeCastle, whilePlaying(CastleServer.Upgrade))
+bind(Remotes.BuyUnit, whilePlaying(ArmyServer.Buy))
+bind(Remotes.MoveUnit, whilePlaying(ArmyServer.Move))
+bind(Remotes.RallyArmy, whilePlaying(ArmyServer.Rally))
+bind(Remotes.DismissUnit, whilePlaying(function(player, model)
+	local ok, result = ArmyServer.Dismiss(player, model)
+	if ok then
+		Effects.Notify(player, "Đã cho giải ngũ, nhận lại " .. result .. " vàng")
+	end
+	return ok, result
+end))
+bind(Remotes.UpgradeCommander, whilePlaying(CommanderServer.Upgrade))
+bind(Remotes.UseSkill, whilePlaying(CommanderServer.UseSkill))
+
 bind(Remotes.StartWave, function(player)
 	if phase ~= "Build" then
-		return false, "Chưa thể bắt đầu đợt mới"
+		return false, "Chưa thể bắt đầu đêm mới"
 	end
 	local bonus = math.floor(timeLeft * GameConfig.EARLY_START_GOLD_PER_SECOND)
-	if bonus > 0 and waveIndex > 0 then
+	if bonus > 0 and night > 0 then
 		EconomyManager.AwardAll(bonus)
-		Effects.NotifyAll(player.DisplayName .. " gọi đợt sớm: +" .. bonus .. " vàng")
+		Effects.NotifyAll(player.DisplayName .. " gọi đêm sớm: +" .. bonus .. " vàng")
 	end
-	startWave()
+	startNight()
 	return true
 end)
 
-bind(Remotes.UseSkill, whilePlaying(function(player, skillName, target)
-	if skillName == "ArrowRain" then
-		return SkillServer.ArrowRain(player, target)
-	elseif skillName == "IgniteTar" then
-		return SkillServer.IgniteTar(player, target)
-	end
-	return false, "Kỹ năng không tồn tại"
-end))
-
-bind(Remotes.SelectStage, function(player, index)
+bind(Remotes.StartGame, function()
 	if isPlaying() then
 		return false, "Trận đấu đang diễn ra"
 	end
-	if type(index) ~= "number" or index ~= index or not WaveConfig.Stages[index] then
-		return false, "Màn không tồn tại"
-	end
-	if index > DataManager.GetUnlockedStage(player) then
-		return false, "Bạn chưa mở khóa màn này"
-	end
-	startStage(index)
+	startGame()
 	return true
 end)
 
@@ -217,7 +240,7 @@ end)
 local function onPlayerAdded(player)
 	EconomyManager.SetupPlayer(player)
 	if isPlaying() then
-		EconomyManager.Set(player, WaveConfig.Stages[stageIndex].startGold)
+		setupPlayer(player)
 	end
 	DataManager.Load(player)
 end
@@ -225,6 +248,8 @@ end
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(function(player)
 	requestCounts[player] = nil
+	CommanderServer.RemovePlayer(player)
+	ArmyServer.RemovePlayer(player)
 	DataManager.Release(player)
 end)
 for _, player in ipairs(Players:GetPlayers()) do
@@ -252,23 +277,23 @@ local function step(dt)
 		return
 	end
 	EconomyManager.StepIncome(dt, BuildingServer.Buildings)
-	BarracksServer.Step(dt)
+	Buffs.Step(dt)
+	CommanderServer.Step(dt)
 	if phase == "Wave" then
 		WaveManager.Step(dt)
 	end
 	CombatAI.Step(dt)
 	TowerAI.Step(dt)
-	SkillServer.Step(dt)
 
 	if phase == "Build" then
 		timeLeft = timeLeft - dt
 		if timeLeft <= 0 then
-			startWave()
+			startNight()
 		end
-	elseif keepHealth <= 0 then
+	elseif CastleServer.Health <= 0 then
 		finish("Lose")
 	elseif WaveManager.Remaining() == 0 then
-		completeWave()
+		surviveNight()
 	end
 end
 

@@ -5,6 +5,7 @@ local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Signal = require(ReplicatedStorage.Shared.Signal)
+local Buffs = require(script.Parent.Buffs)
 local BuildingServer = require(script.Parent.BuildingServer)
 local Effects = require(script.Parent.Effects)
 local Navigation = require(script.Parent.Navigation)
@@ -24,6 +25,7 @@ local SEPARATION = 2.2
 
 local random = Random.new()
 local nextId = 0
+local byModel = setmetatable({}, { __mode = "k" }) -- [model] = đơn vị
 
 local function flatDistance(a, b)
 	local dx, dz = a.X - b.X, a.Z - b.Z
@@ -59,13 +61,23 @@ end
 
 ------------------------------------------------------------------ Sinh / diệt
 
--- options: healthScale, power, home (điểm tập kết của lính), source (doanh trại)
+-- Máu tối đa của quân ta thay đổi theo nhà huấn luyện; giữ nguyên tỉ lệ máu hiện tại.
+local function refreshHealth(unit)
+	local maxHealth = math.floor(unit.baseHealth * Buffs.UnitHealth(unit.config.class) + 0.5)
+	if maxHealth ~= unit.maxHealth then
+		unit.health = unit.health / unit.maxHealth * maxHealth
+		unit.maxHealth = maxHealth
+		unit.model:SetAttribute("MaxHealth", maxHealth)
+		unit.model:SetAttribute("Health", unit.health)
+	end
+end
+
+-- options: healthScale, damageScale (sức mạnh theo đêm), home (vị trí đóng quân), owner (người chơi)
 function CombatAI.Spawn(team, typeName, position, options)
 	options = options or {}
-	local config = (team == "Enemy" and UnitConfig.Enemies or UnitConfig.Allies)[typeName]
-	local power = options.power or 1
-	local health = math.floor(config.health * (options.healthScale or 1) * power)
-	local model = ReplicatedStorage.Assets.Units[typeName]:Clone()
+	local config = UnitConfig.Types[typeName]
+	local health = math.floor(config.health * (options.healthScale or 1) + 0.5)
+	local model = ReplicatedStorage.Assets.Units[team .. "_" .. typeName]:Clone()
 	nextId = nextId + 1
 
 	local unit = {
@@ -73,7 +85,9 @@ function CombatAI.Spawn(team, typeName, position, options)
 		team = team,
 		type = typeName,
 		config = config,
-		damage = config.damage * power,
+		damage = config.damage * (options.damageScale or 1),
+		range = config.range * GameConfig.RANGE_UNIT,
+		baseHealth = health,
 		health = health,
 		maxHealth = health,
 		model = model,
@@ -81,7 +95,7 @@ function CombatAI.Spawn(team, typeName, position, options)
 		position = Vector3.new(position.X, 0, position.Z),
 		facing = Vector3.new(0, 0, -1),
 		home = options.home,
-		source = options.source,
+		owner = options.owner,
 		cooldown = 0,
 		retarget = random:NextNumber(0, RETARGET_TIME),
 		attackCount = 0,
@@ -96,6 +110,7 @@ function CombatAI.Spawn(team, typeName, position, options)
 	model:SetAttribute("Health", health)
 	model:SetAttribute("MaxHealth", health)
 	model:SetAttribute("AttackCount", 0)
+	model:SetAttribute("OwnerId", options.owner and options.owner.UserId or 0)
 	setState(unit, "Idle")
 	if team == "Enemy" then
 		face(unit, Vector3.new(0, 0, 0))
@@ -103,10 +118,20 @@ function CombatAI.Spawn(team, typeName, position, options)
 	model:PivotTo(CFrame.lookAt(unit.position, unit.position + unit.facing))
 	model.Parent = team == "Enemy" and workspace.Enemies or workspace.Allies
 	table.insert(CombatAI.Units[team], unit)
+	byModel[model] = unit
+	if team == "Ally" then
+		refreshHealth(unit)
+	end
 	return unit
 end
 
-local function removeUnit(unit)
+function CombatAI.FromModel(model)
+	local unit = typeof(model) == "Instance" and byModel[model]
+	return unit and unit.alive and unit or nil
+end
+
+-- Bỏ đơn vị khỏi trận mà không tính là bị hạ.
+function CombatAI.Remove(unit)
 	unit.alive = false
 	local list = CombatAI.Units[unit.team]
 	local index = table.find(list, unit)
@@ -116,21 +141,36 @@ local function removeUnit(unit)
 	unit.model:Destroy()
 end
 
--- kind: "Physical" bị giáp giảm, "Magic"/"Fire" thì không.
+function CombatAI.Heal(unit, amount)
+	if unit.alive then
+		unit.health = math.min(unit.maxHealth, unit.health + amount)
+		unit.model:SetAttribute("Health", unit.health)
+	end
+end
+
+function CombatAI.SetHome(unit, position)
+	unit.home = position
+	unit.targetUnit = nil
+	unit.repathIn = 0
+	unit.marching = true -- đi tới vị trí mới trước, chỉ đánh địch vừa tầm
+end
+
+-- kind: "Arrow" có thể bị khiên đỡ hoàn toàn, "Melee" thì không.
 function CombatAI.Damage(unit, amount, kind)
 	if not unit.alive then
 		return
 	end
-	if kind == "Physical" then
-		amount = amount * (1 - unit.config.armor)
+	if kind == "Arrow" and unit.config.blockArrow and random:NextNumber(0, 1) < unit.config.blockArrow then
+		Effects.Play("Block", { position = unit.position })
+		return
 	end
 	unit.health = unit.health - amount
 	if unit.health > 0 then
 		unit.model:SetAttribute("Health", unit.health)
 		return
 	end
-	removeUnit(unit)
-	Effects.Play("Death", { position = unit.position, boss = unit.config.boss })
+	CombatAI.Remove(unit)
+	Effects.Play("Death", { position = unit.position, siege = unit.config.siege })
 	if unit.team == "Enemy" then
 		CombatAI.EnemyKilled:Fire(unit)
 	else
@@ -159,16 +199,16 @@ function CombatAI.GetNearest(team, center, radius)
 	return best, bestDistance
 end
 
-function CombatAI.DamageArea(team, center, radius, amount, kind)
-	for _, unit in ipairs(CombatAI.GetInRadius(team, center, radius)) do
-		CombatAI.Damage(unit, amount, kind)
+function CombatAI.HealAllies()
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		CombatAI.Heal(unit, unit.maxHealth)
 	end
 end
 
 function CombatAI.ClearAll()
 	for _, team in ipairs({ "Enemy", "Ally" }) do
 		for _, unit in ipairs(table.clone(CombatAI.Units[team])) do
-			removeUnit(unit)
+			CombatAI.Remove(unit)
 		end
 	end
 end
@@ -181,7 +221,8 @@ local function beginAttack(unit, targetPosition)
 	if unit.cooldown > 0 then
 		return false
 	end
-	unit.cooldown = unit.config.interval
+	local speed = unit.team == "Ally" and Buffs.UnitAttackSpeed(unit.config.class) or 1
+	unit.cooldown = unit.config.interval / speed
 	unit.attackCount = unit.attackCount + 1
 	unit.model:SetAttribute("AttackCount", unit.attackCount)
 	if unit.config.ranged then
@@ -191,47 +232,42 @@ local function beginAttack(unit, targetPosition)
 			speed = 90,
 		})
 	else
-		Effects.Play("Melee", { position = targetPosition })
+		Effects.Play(unit.config.siege and "Slam" or "Melee", { position = targetPosition, radius = 4 })
 	end
 	return true
 end
 
+local function damageOf(unit)
+	return unit.team == "Ally" and unit.damage * Buffs.UnitDamage(unit.config.class) or unit.damage
+end
+
 local function attackUnit(unit, target)
-	if beginAttack(unit, target.position) then
-		if unit.config.splash then
-			Effects.Play("Slam", { position = target.position, radius = unit.config.splash })
-			CombatAI.DamageArea(target.team, target.position, unit.config.splash, unit.damage, "Physical")
-		else
-			CombatAI.Damage(target, unit.damage, "Physical")
-		end
+	if not beginAttack(unit, target.position) then
+		return
+	end
+	local config = unit.config
+	local amount = damageOf(unit) * (config.bonusAgainst and config.bonusAgainst[target.config.class] or 1)
+	CombatAI.Damage(target, amount, config.ranged and "Arrow" or "Melee")
+	-- Đẩy lùi theo hướng đòn đánh; lính cầm khiên gần như đứng yên.
+	local push = config.knockback * (1 - target.config.steadiness)
+	if target.alive and push > 0.05 then
+		CombatAI.Nudge(target, unit.facing.X * push, unit.facing.Z * push)
 	end
 end
 
 local function attackBuilding(unit, building)
 	if beginAttack(unit, building.position) then
-		BuildingServer.Damage(building, unit.damage * unit.config.buildingMultiplier)
+		BuildingServer.Damage(building, damageOf(unit) * unit.config.buildingMultiplier)
 	end
 end
 
 local function attackKeep(unit)
 	if beginAttack(unit, Vector3.new(0, 0, 0)) then
-		CombatAI.KeepDamaged:Fire(unit.damage * unit.config.buildingMultiplier)
+		CombatAI.KeepDamaged:Fire(damageOf(unit) * unit.config.buildingMultiplier)
 	end
 end
 
 ------------------------------------------------------------------ Di chuyển
-
-local function speedOf(unit)
-	local speed = unit.config.speed
-	if unit.team == "Enemy" then
-		local cx, cz = GridUtil.ToCell(unit.position.X, unit.position.Z)
-		local building = BuildingServer.GetAt(cx, cz)
-		if building and building.stats.slow then
-			speed = speed * building.stats.slow
-		end
-	end
-	return speed
-end
 
 -- Công trình chặn tại điểm (x, z), bỏ qua ô đơn vị đang đứng để không bao giờ bị kẹt.
 local function blockerAt(unit, x, z)
@@ -254,7 +290,7 @@ local function moveToward(unit, target, dt)
 		return nil
 	end
 	local ux, uz = dx / distance, dz / distance
-	local step = math.min(speedOf(unit) * dt, distance)
+	local step = math.min(unit.config.speed * dt, distance)
 	local look = step + 0.5
 	face(unit, target)
 	setState(unit, "Walk")
@@ -277,7 +313,7 @@ local function moveToward(unit, target, dt)
 	return blocker
 end
 
-local function nudge(unit, dx, dz)
+function CombatAI.Nudge(unit, dx, dz)
 	local x, z = unit.position.X + dx, unit.position.Z + dz
 	if not blockerAt(unit, x, z) then
 		unit.position = Vector3.new(x, 0, z)
@@ -285,6 +321,7 @@ local function nudge(unit, dx, dz)
 end
 
 -- Đẩy nhẹ các đơn vị cùng đội ra xa nhau để không chồng lên nhau.
+-- Đơn vị vững (steadiness cao) giữ chỗ, đơn vị nhẹ hơn phải dạt ra.
 local function separate(list, dt)
 	for i = 1, #list do
 		local a = list[i]
@@ -296,9 +333,10 @@ local function separate(list, dt)
 				if d < 0.01 then
 					dx, dz, d = random:NextNumber(-1, 1), random:NextNumber(-1, 1), 1
 				end
-				local push = (SEPARATION - d) * 2 * dt / d
-				nudge(a, dx * push, dz * push)
-				nudge(b, -dx * push, -dz * push)
+				local wa, wb = 1.1 - a.config.steadiness, 1.1 - b.config.steadiness
+				local push = (SEPARATION - d) * 4 * dt / d / (wa + wb)
+				CombatAI.Nudge(a, dx * push * wa, dz * push * wa)
+				CombatAI.Nudge(b, -dx * push * wb, -dz * push * wb)
 			end
 		end
 	end
@@ -340,12 +378,12 @@ local function pickEnemyTarget(unit)
 	local config = unit.config
 	if not config.ignoreUnits then
 		local ally, distance = CombatAI.GetNearest("Ally", unit.position, config.aggro)
-		if ally and (distance <= config.range or Navigation.IsLineClear(unit.position, ally.position, "Enemy")) then
+		if ally and (distance <= unit.range or Navigation.IsLineClear(unit.position, ally.position, "Enemy")) then
 			return ally, nil
 		end
 	end
 	if config.shootsBuildings then
-		local best, bestDistance = nil, config.range
+		local best, bestDistance = nil, unit.range
 		for _, building in pairs(BuildingServer.Buildings) do
 			if building.config.blocks then
 				local distance = distanceToBuilding(unit.position, building)
@@ -363,7 +401,7 @@ local function pickEnemyTarget(unit)
 	return nil, nil
 end
 
--- Quyết định khi nào cần tính lại đường tới Nhà Chính.
+-- Quyết định khi nào cần tính lại đường tới Lâu Đài.
 local function updateEnemyPath(unit, dt)
 	unit.repathIn = unit.repathIn - dt
 	if unit.pathVersion == -1 then
@@ -394,7 +432,7 @@ local function stepEnemy(unit, dt)
 
 	local ally = unit.targetUnit
 	if ally and ally.alive then
-		if flatDistance(unit.position, ally.position) <= config.range then
+		if flatDistance(unit.position, ally.position) <= unit.range then
 			attackUnit(unit, ally)
 		elseif moveToward(unit, ally.position, dt) then
 			unit.targetUnit = nil
@@ -402,7 +440,7 @@ local function stepEnemy(unit, dt)
 		return
 	end
 
-	if GridUtil.DistanceToKeep(unit.position) <= config.range then
+	if GridUtil.DistanceToKeep(unit.position) <= unit.range then
 		attackKeep(unit)
 		return
 	end
@@ -458,9 +496,10 @@ local function stepAlly(unit, dt)
 	if unit.retarget <= 0 then
 		unit.retarget = RETARGET_TIME
 		-- Ưu tiên địch trong tầm đánh, sau đó là địch gần nhất quanh điểm tập kết.
-		unit.targetUnit = CombatAI.GetNearest("Enemy", unit.position, config.range)
-		if not unit.targetUnit then
+		unit.targetUnit = CombatAI.GetNearest("Enemy", unit.position, unit.range)
+		if not unit.targetUnit and not unit.marching then
 			local near = CombatAI.GetNearest("Enemy", unit.position, config.aggro)
+			-- Không đuổi quá xa vị trí đóng quân, để giữ đội hình.
 			if near and flatDistance(near.position, unit.home) <= config.aggro then
 				unit.targetUnit = near
 			end
@@ -471,13 +510,14 @@ local function stepAlly(unit, dt)
 	if target and not target.alive then
 		target = nil
 	end
-	if target and flatDistance(unit.position, target.position) <= config.range then
+	if target and flatDistance(unit.position, target.position) <= unit.range then
 		attackUnit(unit, target)
 		return
 	end
 
 	local goal = target and target.position or unit.home
-	if not target and flatDistance(unit.position, goal) < 4 then
+	if not target and flatDistance(unit.position, goal) < 1.5 then
+		unit.marching = nil
 		setState(unit, "Idle")
 		return
 	end
@@ -489,6 +529,7 @@ local function stepAlly(unit, dt)
 	if unit.path then
 		local blocker, finished = followPath(unit, dt)
 		if blocker or finished then
+			unit.marching = nil -- tới nơi, hoặc không chen vào được nữa
 			setState(unit, "Idle")
 		end
 	else
@@ -518,5 +559,11 @@ function CombatAI.Step(dt)
 		end
 	end
 end
+
+BuildingServer.Changed:Connect(function()
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		refreshHealth(unit)
+	end
+end)
 
 return CombatAI
