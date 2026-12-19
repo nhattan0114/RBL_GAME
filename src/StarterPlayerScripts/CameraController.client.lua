@@ -1,5 +1,5 @@
 -- Camera chỉ huy nhìn từ trên xuống. Phím V chuyển qua lại với camera nhân vật thông thường.
--- WASD/mũi tên: di chuyển, Q/E: xoay, lăn chuột: thu phóng. Cảm ứng: kéo để di chuyển, chụm để thu phóng.
+-- WASD/mũi tên: di chuyển, Q/E: xoay, lăn chuột: thu phóng, H: về Lâu Đài. Cảm ứng: kéo để di chuyển, chụm để thu phóng.
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,7 +14,8 @@ local ACTION = "CommanderCameraMove"
 
 local enabled = false
 local focus = Vector3.new(0, 0, 0)
-local zoom, targetZoom = 110, 110
+local DEFAULT_ZOOM = 110
+local zoom, targetZoom = DEFAULT_ZOOM, DEFAULT_ZOOM
 local yaw, targetYaw = 0, 0
 
 local MOVE_KEYS = {
@@ -95,9 +96,22 @@ local function setEnabled(value)
 	end
 end
 
+-- Đưa camera về góc nhìn ban đầu quanh Lâu Đài, xoay theo chiều ngắn nhất.
+local function recenter()
+	focus = Vector3.new(0, 0, 0)
+	targetZoom = DEFAULT_ZOOM
+	yaw = (yaw + math.pi) % (2 * math.pi) - math.pi
+	targetYaw = 0
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.V then
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.V then
 		setEnabled(not enabled)
+	elseif enabled and input.KeyCode == Enum.KeyCode.H then
+		recenter()
 	end
 end)
 

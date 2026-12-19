@@ -36,6 +36,7 @@ local random = Random.new()
 local phase = "Menu"
 local night = 0 -- đêm đang diễn ra hoặc vừa qua
 local timeLeft = 0
+local losses = {} -- [người chơi] = số lính ngã trong đêm nay
 
 local function publish()
 	GameState:SetAttribute("Night", night)
@@ -98,6 +99,7 @@ local function startNight()
 	night = night + 1
 	phase = "Wave"
 	timeLeft = 0
+	table.clear(losses)
 	WaveManager.StartNight(night)
 	rollWeather(NIGHT_WEATHER)
 	publish()
@@ -133,7 +135,11 @@ local function surviveNight()
 	BuildingServer.RepairAll()
 	CastleServer.DawnRepair()
 	CombatAI.HealAllies()
-	Effects.NotifyAll("Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, quân và công trình được hồi phục")
+	for _, player in ipairs(Players:GetPlayers()) do
+		local lost = losses[player]
+		Effects.Notify(player, "Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, "
+			.. (lost and "mất " .. lost .. " lính" or "không mất lính nào") .. ". Quân và công trình được hồi phục")
+	end
 	enterBuild(GameConfig.BUILD_TIME)
 end
 
@@ -155,6 +161,12 @@ CombatAI.EnemyKilled:Connect(function(unit)
 	EconomyManager.AwardBounty(WaveConfig.Bounty(unit.config.bounty, night))
 	for _, player in ipairs(Players:GetPlayers()) do
 		DataManager.AddKill(player)
+	end
+end)
+
+CombatAI.AllyDied:Connect(function(unit)
+	if unit.owner and unit.config.cost then -- không tính chỉ huy
+		losses[unit.owner] = (losses[unit.owner] or 0) + 1
 	end
 end)
 
@@ -248,6 +260,7 @@ end
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(function(player)
 	requestCounts[player] = nil
+	losses[player] = nil
 	CommanderServer.RemovePlayer(player)
 	ArmyServer.RemovePlayer(player)
 	DataManager.Release(player)

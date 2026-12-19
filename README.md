@@ -22,6 +22,7 @@ Bản đồ, công trình và lính được sinh bằng code khi server khởi 
 | C / T | Điều chỉ huy / tập hợp toàn quân tới điểm chọn |
 | G / F | Đức Tin / Ban Phước |
 | WASD, Q/E, lăn chuột | Di chuyển, xoay, thu phóng camera |
+| H | Đưa camera về Lâu Đài |
 | V | Đổi giữa camera chỉ huy và camera nhân vật |
 
 Cảm ứng: chạm để đặt, kéo để di chuyển, chụm để thu phóng.

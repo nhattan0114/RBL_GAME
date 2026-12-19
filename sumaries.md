@@ -46,6 +46,7 @@ Trước khi bấm Play, Studio trông trống. Đó là bình thường: bản 
 | C / T | Điều chỉ huy / tập hợp toàn quân |
 | G / F | Đức Tin / Ban Phước |
 | WASD, Q/E, lăn chuột | Di chuyển, xoay, thu phóng camera |
+| H | Đưa camera về Lâu Đài |
 | V | Đổi camera |
 
 ## 3. Nội dung game
@@ -124,11 +125,11 @@ lua tests/run.lua
 ## 5. Tình trạng kiểm tra
 
 - 42/42 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
-- Chưa chạy thử trong Roblox Studio thật. Cần kiểm tra thêm ở đó: ánh sáng, thời tiết, âm thanh, tìm đường và độ mượt.
+- Đã chơi thử trong Roblox Studio: đêm 1–5 và đêm 19–20 (bản thử cho sẵn vàng), cùng màn hình thắng, thua, chơi lại. Chưa thử: đêm 21–50, âm thanh, nhiều người chơi, cảm ứng.
 
 ## 6. Cân bằng vàng (đã áp dụng phương án A)
 
-**Trạng thái:** đã chốt và áp dụng phương án A, 42/42 test đạt. Chưa chơi thử trong Roblox Studio. Cột "Trước đây" là số cũ.
+**Trạng thái:** đã chốt và áp dụng phương án A, 42/42 test đạt. Mới chơi thử vài đêm trong Roblox Studio (xem mục 5). Cột "Trước đây" là số cũ.
 
 **Mục tiêu:** người chơi đủ vàng để chơi nhưng phải cân nhắc từng lựa chọn xây dựng.
 

@@ -50,7 +50,7 @@ BuildingConfig.Order = {
 
 BuildingConfig.Types = {
 	WoodWall = {
-		displayName = "Tường Gỗ", icon = "🪵",
+		displayName = "Tường Gỗ", icon = "🚧",
 		description = "Hàng cọc nhọn chặn đường địch. Nâng được thành tường đá.",
 		size = 1, blocks = true, upgradesTo = "StoneWall",
 		levels = { { cost = 8, health = 400 } },
@@ -3019,6 +3019,7 @@ local random = Random.new()
 local phase = "Menu"
 local night = 0 -- đêm đang diễn ra hoặc vừa qua
 local timeLeft = 0
+local losses = {} -- [người chơi] = số lính ngã trong đêm nay
 
 local function publish()
 	GameState:SetAttribute("Night", night)
@@ -3081,6 +3082,7 @@ local function startNight()
 	night = night + 1
 	phase = "Wave"
 	timeLeft = 0
+	table.clear(losses)
 	WaveManager.StartNight(night)
 	rollWeather(NIGHT_WEATHER)
 	publish()
@@ -3116,7 +3118,11 @@ local function surviveNight()
 	BuildingServer.RepairAll()
 	CastleServer.DawnRepair()
 	CombatAI.HealAllies()
-	Effects.NotifyAll("Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, quân và công trình được hồi phục")
+	for _, player in ipairs(Players:GetPlayers()) do
+		local lost = losses[player]
+		Effects.Notify(player, "Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, "
+			.. (lost and "mất " .. lost .. " lính" or "không mất lính nào") .. ". Quân và công trình được hồi phục")
+	end
 	enterBuild(GameConfig.BUILD_TIME)
 end
 
@@ -3138,6 +3144,12 @@ CombatAI.EnemyKilled:Connect(function(unit)
 	EconomyManager.AwardBounty(WaveConfig.Bounty(unit.config.bounty, night))
 	for _, player in ipairs(Players:GetPlayers()) do
 		DataManager.AddKill(player)
+	end
+end)
+
+CombatAI.AllyDied:Connect(function(unit)
+	if unit.owner and unit.config.cost then -- không tính chỉ huy
+		losses[unit.owner] = (losses[unit.owner] or 0) + 1
 	end
 end)
 
@@ -3231,6 +3243,7 @@ end
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(function(player)
 	requestCounts[player] = nil
+	losses[player] = nil
 	CommanderServer.RemovePlayer(player)
 	ArmyServer.RemovePlayer(player)
 	DataManager.Release(player)
@@ -4045,6 +4058,7 @@ return WaveManager
 <ProtectedString name="Source"><![CDATA[-- HUD: vàng, đêm hiện tại, thời tiết, máu và nút nâng cấp Lâu Đài, thông báo, bảng bắt đầu / kết quả.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 local ClientBus = require(ReplicatedStorage.Shared.ClientBus)
 local UI = require(ReplicatedStorage.Shared.UI)
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
@@ -4206,7 +4220,7 @@ local function refreshKeep()
 end
 
 local function refreshGold()
-	goldLabel.Text = "🪙 " .. gold.Value
+	goldLabel.Text = "💰 " .. gold.Value
 	refreshKeep()
 end
 
@@ -4221,6 +4235,28 @@ gold:GetPropertyChangedSignal("Value"):Connect(refreshGold)
 player:GetAttributeChangedSignal("DataUnavailable"):Connect(function()
 	notify("Không tải được dữ liệu, tiến trình lần này sẽ không được lưu", true)
 end)
+
+---------------------------------------------------------------- Giao diện có sẵn của Roblox
+
+-- Khung chat che góc trái chiến trường và nhận mất cú bấm đặt quân: ẩn lúc đầu, mở lại bằng nút chat.
+task.spawn(function()
+	for _ = 1, 10 do -- SetCore báo lỗi nếu CoreScript chưa sẵn sàng
+		if pcall(StarterGui.SetCore, StarterGui, "ChatActive", false) then
+			return
+		end
+		task.wait(0.5)
+	end
+end)
+
+-- Bảng xếp hạng chỉ có ích khi chơi nhiều người.
+local function refreshPlayerList()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, #Players:GetPlayers() > 1)
+end
+Players.PlayerAdded:Connect(refreshPlayerList)
+Players.PlayerRemoving:Connect(function()
+	task.defer(refreshPlayerList)
+end)
+refreshPlayerList()
 
 refreshGold()
 refreshTop()
@@ -5123,7 +5159,7 @@ end)
 <Item class="LocalScript" referent="RBX61"><Properties>
 <string name="Name">CameraController</string>
 <ProtectedString name="Source"><![CDATA[-- Camera chỉ huy nhìn từ trên xuống. Phím V chuyển qua lại với camera nhân vật thông thường.
--- WASD/mũi tên: di chuyển, Q/E: xoay, lăn chuột: thu phóng. Cảm ứng: kéo để di chuyển, chụm để thu phóng.
+-- WASD/mũi tên: di chuyển, Q/E: xoay, lăn chuột: thu phóng, H: về Lâu Đài. Cảm ứng: kéo để di chuyển, chụm để thu phóng.
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -5138,7 +5174,8 @@ local ACTION = "CommanderCameraMove"
 
 local enabled = false
 local focus = Vector3.new(0, 0, 0)
-local zoom, targetZoom = 110, 110
+local DEFAULT_ZOOM = 110
+local zoom, targetZoom = DEFAULT_ZOOM, DEFAULT_ZOOM
 local yaw, targetYaw = 0, 0
 
 local MOVE_KEYS = {
@@ -5219,9 +5256,22 @@ local function setEnabled(value)
 	end
 end
 
+-- Đưa camera về góc nhìn ban đầu quanh Lâu Đài, xoay theo chiều ngắn nhất.
+local function recenter()
+	focus = Vector3.new(0, 0, 0)
+	targetZoom = DEFAULT_ZOOM
+	yaw = (yaw + math.pi) % (2 * math.pi) - math.pi
+	targetYaw = 0
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.V then
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.V then
 		setEnabled(not enabled)
+	elseif enabled and input.KeyCode == Enum.KeyCode.H then
+		recenter()
 	end
 end)
 
@@ -5838,14 +5888,14 @@ local sunRays = effect("SunRaysEffect", { Intensity = 0.08, Spread = 0.7 })
 
 local rgb = Color3.fromRGB
 
--- Ánh sáng nền theo ngày và đêm.
+-- Ánh sáng nền theo ngày và đêm. Đêm phải đủ sáng để phân biệt được quân ta và địch.
 local DAY = {
 	ClockTime = 14.3, Brightness = 2.6, Ambient = rgb(112, 112, 120), OutdoorAmbient = rgb(140, 142, 150),
-	haze = rgb(199, 214, 232), tint = rgb(255, 250, 240), rays = 0.08,
+	haze = rgb(199, 214, 232), tint = rgb(255, 250, 240), rays = 0.08, exposure = 0,
 }
 local NIGHT = {
-	ClockTime = 22.5, Brightness = 1.7, Ambient = rgb(74, 82, 118), OutdoorAmbient = rgb(88, 98, 140),
-	haze = rgb(52, 62, 98), tint = rgb(206, 218, 255), rays = 0,
+	ClockTime = 22.5, Brightness = 2.4, Ambient = rgb(120, 130, 170), OutdoorAmbient = rgb(140, 152, 200),
+	haze = rgb(52, 62, 98), tint = rgb(206, 218, 255), rays = 0, exposure = 0.7,
 }
 
 -- density: độ dày sương; dim: nhân độ sáng; gray: kéo màu trời về xám.
@@ -5854,7 +5904,7 @@ local WEATHER = {
 	Clear = { density = 0.2, haze = 0.6, dim = 1, gray = 0 },
 	Cloudy = { density = 0.3, haze = 2, dim = 0.75, gray = 0.5 },
 	Fog = { density = 0.46, haze = 3, dim = 0.8, gray = 0.6 },
-	Storm = { density = 0.38, haze = 2.4, dim = 0.55, gray = 0.75, rain = true },
+	Storm = { density = 0.38, haze = 2.4, dim = 0.8, gray = 0.75, rain = true },
 }
 
 ---------------------------------------------------------------- Mưa
@@ -5920,6 +5970,7 @@ local function refresh()
 		Brightness = base.Brightness * weather.dim,
 		Ambient = base.Ambient,
 		OutdoorAmbient = base.OutdoorAmbient,
+		ExposureCompensation = base.exposure,
 	}):Play()
 	TweenService:Create(atmosphere, TRANSITION, {
 		Density = weather.density,

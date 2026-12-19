@@ -160,6 +160,7 @@ local function resume(co, ...)
 	if coroutine.status(co) ~= "dead" then table.insert(threads, { at = now + (err or 0), co = co }) end
 end
 task = {
+	defer = function(f, ...) local co = coroutine.create(f) resume(co, ...) return co end,
 	spawn = function(f, ...) local co = coroutine.create(f) resume(co, ...) return co end,
 	delay = function(t, f, ...)
 		local args = { ... }
@@ -204,7 +205,7 @@ local NIL = {}
 local CLASSES = {
 	DataModel = {}, Workspace = { CurrentCamera = NIL, StreamingEnabled = true }, ReplicatedStorage = {}, ServerScriptService = {},
 	StarterGui = {}, StarterPlayer = {}, StarterPlayerScripts = {}, Folder = {}, RemoteEvent = {}, SoundService = {},
-	Lighting = { ClockTime = 14, Brightness = 2, Ambient = color(), OutdoorAmbient = color() }, Terrain = {},
+	Lighting = { ClockTime = 14, Brightness = 2, ExposureCompensation = 0, Ambient = color(), OutdoorAmbient = color() }, Terrain = {},
 	Atmosphere = { Density = 0.3, Offset = 0, Haze = 0, Glare = 0, Color = color() }, BloomEffect = { Intensity = 1, Size = 24, Threshold = 1 },
 	ColorCorrectionEffect = { Contrast = 0, Saturation = 0, Brightness = 0, TintColor = color() }, SunRaysEffect = { Intensity = 0, Spread = 1 },
 	ModuleScript = { Source = "" }, Script = { Source = "" }, LocalScript = { Source = "" },
@@ -306,6 +307,8 @@ do
 	end
 end
 
+function methods.SetCore() end
+function methods.SetCoreGuiEnabled() end
 function methods.FindFirstChild(self, name)
 	for _, child in ipairs(state[self].children) do if state[child].name == name then return child end end
 end

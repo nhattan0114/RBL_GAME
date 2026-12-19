@@ -12,7 +12,7 @@ BuildingConfig.Order = {
 
 BuildingConfig.Types = {
 	WoodWall = {
-		displayName = "Tường Gỗ", icon = "🪵",
+		displayName = "Tường Gỗ", icon = "🚧",
 		description = "Hàng cọc nhọn chặn đường địch. Nâng được thành tường đá.",
 		size = 1, blocks = true, upgradesTo = "StoneWall",
 		levels = { { cost = 8, health = 400 } },
