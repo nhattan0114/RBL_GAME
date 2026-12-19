@@ -152,7 +152,7 @@ BuildingServer.IsAreaOccupied = function(cx, cz, size)
 end
 
 CombatAI.EnemyKilled:Connect(function(unit)
-	EconomyManager.AwardBounty(unit.config.bounty)
+	EconomyManager.AwardBounty(WaveConfig.Bounty(unit.config.bounty, night))
 	for _, player in ipairs(Players:GetPlayers()) do
 		DataManager.AddKill(player)
 	end

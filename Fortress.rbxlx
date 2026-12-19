@@ -91,8 +91,8 @@ BuildingConfig.Types = {
 		size = 2, blocks = true, incomeInterval = 10, maxCount = 6,
 		levels = {
 			{ cost = 80, health = 220, income = 6 },
-			{ cost = 100, health = 340, income = 10 },
-			{ cost = 180, health = 520, income = 15 },
+			{ cost = 100, health = 340, income = 8 },
+			{ cost = 180, health = 520, income = 9 },
 		},
 	},
 	ArcherSchool = {
@@ -211,9 +211,9 @@ local GameConfig = {
 	Castle = {
 		{ cost = 0, health = 1500, armyCap = 15, towerBonus = 0, tax = 0 },
 		{ cost = 300, health = 2200, armyCap = 24, towerBonus = 0.3, tax = 40 },
-		{ cost = 800, health = 3200, armyCap = 34, towerBonus = 0.8, tax = 90 },
-		{ cost = 2000, health = 5000, armyCap = 46, towerBonus = 1.7, tax = 160 },
-		{ cost = 4500, health = 9000, armyCap = 60, towerBonus = 3, tax = 260 },
+		{ cost = 800, health = 3200, armyCap = 34, towerBonus = 0.8, tax = 60 },
+		{ cost = 2000, health = 5000, armyCap = 46, towerBonus = 1.7, tax = 70 },
+		{ cost = 4500, health = 9000, armyCap = 60, towerBonus = 3, tax = 80 },
 	},
 	ELITE_CASTLE_LEVEL = 3, -- cấp Lâu Đài để mua lính cao cấp
 	CASTLE_DAWN_REPAIR = 0.3, -- mỗi sáng Lâu Đài hồi 30% máu tối đa
@@ -507,9 +507,23 @@ function WaveConfig.Compose(night)
 	return list, siege
 end
 
--- Vàng thưởng khi sống sót qua đêm.
+-- Vàng thưởng khi sống sót qua đêm; ngừng tăng từ đêm REWARD_CAP_NIGHT.
+WaveConfig.REWARD_CAP_NIGHT = 10
+
 function WaveConfig.Reward(night)
-	return 70 + 10 * night
+	return 70 + 10 * math.min(night, WaveConfig.REWARD_CAP_NIGHT)
+end
+
+-- Vàng hạ địch: đủ 100% tới đêm BOUNTY_FADE_NIGHT, rồi giảm đều còn BOUNTY_FINAL_SCALE ở đêm cuối.
+-- Số địch tăng mỗi đêm nên không giảm thì cuối trận sẽ thừa vàng.
+WaveConfig.BOUNTY_FADE_NIGHT = 20
+WaveConfig.BOUNTY_FINAL_SCALE = 0.1
+
+function WaveConfig.Bounty(base, night)
+	local fade = WaveConfig.BOUNTY_FADE_NIGHT
+	local progress = math.clamp((night - fade) / (WaveConfig.TOTAL_NIGHTS - fade), 0, 1)
+	local scale = 1 - (1 - WaveConfig.BOUNTY_FINAL_SCALE) * progress
+	return math.max(1, math.floor(base * scale + 0.5))
 end
 
 return WaveConfig
@@ -3121,7 +3135,7 @@ BuildingServer.IsAreaOccupied = function(cx, cz, size)
 end
 
 CombatAI.EnemyKilled:Connect(function(unit)
-	EconomyManager.AwardBounty(unit.config.bounty)
+	EconomyManager.AwardBounty(WaveConfig.Bounty(unit.config.bounty, night))
 	for _, player in ipairs(Players:GetPlayers()) do
 		DataManager.AddKill(player)
 	end

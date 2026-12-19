@@ -38,6 +38,7 @@ Lệnh này ghi đè `Fortress.rbxlx`, nên đừng lưu chỉnh sửa trực ti
 
 - **Cân bằng:** sửa các file trong `src/ReplicatedStorage/Configs` (`UnitConfig` lính, `BuildingConfig` công trình, `WaveConfig` 50 đêm, `GameConfig` Lâu Đài, chỉ huy, thành ban đầu).
 - **Mức tăng mỗi đêm:** `WaveConfig.GROWTH`. `"Add"` cộng thêm 1,25 / 1,5 / 1,75 lính mỗi đêm (đêm 50 có 86 lính). `"Multiply"` nhân dồn đúng nghĩa đen, đêm 50 sẽ là hàng tỉ lính nên số lính bị chặn ở 250 và không thể thắng hết.
+- **Vàng:** `WaveConfig.REWARD_CAP_NIGHT` (đêm thưởng sáng ngừng tăng), `BOUNTY_FADE_NIGHT` và `BOUNTY_FINAL_SCALE` (vàng hạ địch giảm dần về cuối trận).
 - **Tầm đánh:** 1 đơn vị tầm = `GameConfig.RANGE_UNIT` stud (mặc định 2).
 - **Model riêng:** đặt Model cùng tên vào `ReplicatedStorage.Assets.Buildings` hoặc `.Units`; game dùng model đó thay cho model sinh bằng code. Lính đặt tên `Ally_<loại>` hoặc `Enemy_<loại>`, ví dụ `Ally_Archer`. Model cần PrimaryPart tên `Root`, neo (Anchored), nằm ở tâm sát mặt đất.
 - **Âm thanh riêng:** đổi id trong `SoundConfig.lua`.

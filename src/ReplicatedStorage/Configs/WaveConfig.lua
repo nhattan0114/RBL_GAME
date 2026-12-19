@@ -119,9 +119,23 @@ function WaveConfig.Compose(night)
 	return list, siege
 end
 
--- Vàng thưởng khi sống sót qua đêm.
+-- Vàng thưởng khi sống sót qua đêm; ngừng tăng từ đêm REWARD_CAP_NIGHT.
+WaveConfig.REWARD_CAP_NIGHT = 10
+
 function WaveConfig.Reward(night)
-	return 70 + 10 * night
+	return 70 + 10 * math.min(night, WaveConfig.REWARD_CAP_NIGHT)
+end
+
+-- Vàng hạ địch: đủ 100% tới đêm BOUNTY_FADE_NIGHT, rồi giảm đều còn BOUNTY_FINAL_SCALE ở đêm cuối.
+-- Số địch tăng mỗi đêm nên không giảm thì cuối trận sẽ thừa vàng.
+WaveConfig.BOUNTY_FADE_NIGHT = 20
+WaveConfig.BOUNTY_FINAL_SCALE = 0.1
+
+function WaveConfig.Bounty(base, night)
+	local fade = WaveConfig.BOUNTY_FADE_NIGHT
+	local progress = math.clamp((night - fade) / (WaveConfig.TOTAL_NIGHTS - fade), 0, 1)
+	local scale = 1 - (1 - WaveConfig.BOUNTY_FINAL_SCALE) * progress
+	return math.max(1, math.floor(base * scale + 0.5))
 end
 
 return WaveConfig
