@@ -27,14 +27,14 @@ local sunRays = effect("SunRaysEffect", { Intensity = 0.08, Spread = 0.7 })
 
 local rgb = Color3.fromRGB
 
--- Ánh sáng nền theo ngày và đêm.
+-- Ánh sáng nền theo ngày và đêm. Đêm phải đủ sáng để phân biệt được quân ta và địch.
 local DAY = {
 	ClockTime = 14.3, Brightness = 2.6, Ambient = rgb(112, 112, 120), OutdoorAmbient = rgb(140, 142, 150),
-	haze = rgb(199, 214, 232), tint = rgb(255, 250, 240), rays = 0.08,
+	haze = rgb(199, 214, 232), tint = rgb(255, 250, 240), rays = 0.08, exposure = 0,
 }
 local NIGHT = {
-	ClockTime = 22.5, Brightness = 1.7, Ambient = rgb(74, 82, 118), OutdoorAmbient = rgb(88, 98, 140),
-	haze = rgb(52, 62, 98), tint = rgb(206, 218, 255), rays = 0,
+	ClockTime = 22.5, Brightness = 2.4, Ambient = rgb(120, 130, 170), OutdoorAmbient = rgb(140, 152, 200),
+	haze = rgb(52, 62, 98), tint = rgb(206, 218, 255), rays = 0, exposure = 0.7,
 }
 
 -- density: độ dày sương; dim: nhân độ sáng; gray: kéo màu trời về xám.
@@ -43,7 +43,7 @@ local WEATHER = {
 	Clear = { density = 0.2, haze = 0.6, dim = 1, gray = 0 },
 	Cloudy = { density = 0.3, haze = 2, dim = 0.75, gray = 0.5 },
 	Fog = { density = 0.46, haze = 3, dim = 0.8, gray = 0.6 },
-	Storm = { density = 0.38, haze = 2.4, dim = 0.55, gray = 0.75, rain = true },
+	Storm = { density = 0.38, haze = 2.4, dim = 0.8, gray = 0.75, rain = true },
 }
 
 ---------------------------------------------------------------- Mưa
@@ -109,6 +109,7 @@ local function refresh()
 		Brightness = base.Brightness * weather.dim,
 		Ambient = base.Ambient,
 		OutdoorAmbient = base.OutdoorAmbient,
+		ExposureCompensation = base.exposure,
 	}):Play()
 	TweenService:Create(atmosphere, TRANSITION, {
 		Density = weather.density,

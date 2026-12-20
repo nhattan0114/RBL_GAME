@@ -46,6 +46,7 @@ Trước khi bấm Play, Studio trông trống. Đó là bình thường: bản 
 | C / T | Điều chỉ huy / tập hợp toàn quân |
 | G / F | Đức Tin / Ban Phước |
 | WASD, Q/E, lăn chuột | Di chuyển, xoay, thu phóng camera |
+| H | Đưa camera về Lâu Đài |
 | V | Đổi camera |
 
 ## 3. Nội dung game
@@ -123,7 +124,56 @@ lua tests/run.lua
 
 ## 5. Tình trạng kiểm tra
 
-- 41/41 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
-- Chưa chạy thử trong Roblox Studio thật. Cần kiểm tra thêm ở đó: ánh sáng, thời tiết, âm thanh, tìm đường và độ mượt.
+- 42/42 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
+- Đã chơi thử trong Roblox Studio: đêm 1–5 và đêm 19–20 (bản thử cho sẵn vàng), cùng màn hình thắng, thua, chơi lại. Chưa thử: đêm 21–50, âm thanh, nhiều người chơi, cảm ứng.
+
+## 6. Cân bằng vàng (đã áp dụng phương án A)
+
+**Trạng thái:** đã chốt và áp dụng phương án A, 42/42 test đạt. Mới chơi thử vài đêm trong Roblox Studio (xem mục 5). Cột "Trước đây" là số cũ.
+
+**Mục tiêu:** người chơi đủ vàng để chơi nhưng phải cân nhắc từng lựa chọn xây dựng.
+
+### Vấn đề
+
+- Đêm 1–20 vốn đã khá căng. Giảm đều mọi nguồn vàng ngay từ đêm 1 làm bot thua ở đêm 13 và 20.
+- Từ khoảng đêm 24, bot đã mua gần hết nâng cấp trong khi thu nhập vẫn tăng, nên cuối trận dư khoảng 43.000 vàng.
+- Chỉ giảm nửa bounty vẫn dư khoảng 29.000 vàng. Cuối trận, mỗi đêm bounty cho khoảng 1.300 vàng, Nhà Dân 800, thưởng sáng và thuế 800, nên phải chỉnh cả ba nguồn.
+
+### Các phương án
+
+| | Trước đây | A: căng vừa (đã chọn) | B: dễ thở hơn | C: rất khắc nghiệt |
+| :--- | :--- | :--- | :--- | :--- |
+| Bounty | 100% cả trận | Giảm đều từ đêm 20, còn 10% ở đêm 50 | Từ đêm 20, còn 25% | Từ đêm 10, còn 20% |
+| Nhà Dân cấp 1/2/3 (vàng mỗi 10 giây) | 6/10/15 | 6/8/9 | 6/8/9 | 6/7/8 |
+| Thưởng sáng: 70 + 10 × số đêm | Tăng mãi | Dừng ở 170 (đêm 10) | Dừng ở 190 (đêm 12) | Dừng ở 170 (đêm 10) |
+| Thuế Lâu Đài cấp 2/3/4/5 | 40/90/160/260 | 40/60/70/80 | 40/70/90/100 | 30/50/60/70 |
+| Vàng còn lại khi thắng | ~43.700 | 800–3.500 | 4.100–10.000 | ~500 |
+| Bot thắng | 1/1 trận | 3/4 trận (thua ở đêm 20) | 2/2 trận | 1/4 trận |
+
+Bounty của mỗi lính được làm tròn, tối thiểu 1 vàng.
+
+### Mức tăng lính
+
+Giữ nguyên 1,25 / 1,5 / 1,75. Máu và sát thương của địch tăng theo cùng hệ số, nên chỉ chỉnh nhẹ là khó hơn nhiều. Hai mức đã thử, đều có 86 lính ở đêm 50:
+
+| Mức tăng | Kết quả |
+| :--- | :--- |
+| 1,25 / 1,75 / 1,5 | Vàng A: thua ở đêm 50. Vàng B: thua ở đêm 23 |
+| 1,25 / 2 / 1,25 | Vàng A: thua ở đêm 19 |
+
+### Chỉnh ở đâu
+
+| Giá trị | File |
+| :--- | :--- |
+| Trần thưởng sáng `REWARD_CAP_NIGHT`; bounty `BOUNTY_FADE_NIGHT`, `BOUNTY_FINAL_SCALE` | `WaveConfig.lua` |
+| `income` của Nhà Dân | `BuildingConfig.lua` |
+| `tax` của Lâu Đài | `GameConfig.lua` |
+
+**Việc còn lại:** chơi thử trong Roblox Studio, chú ý đêm 18–28 là đoạn bot hay thua. Sau đó mới xét lại mức tăng lính.
+
+### Lưu ý
+
+- Số trận mô phỏng còn ít và bot chơi theo kịch bản cố định, nên kết quả chỉ để tham khảo.
+- Với A và B, nâng Nhà Dân lên cấp 3 tốn 180 vàng mà chỉ thêm 1 vàng mỗi 10 giây, nên chỉ có lời nếu nâng sớm. Có thể cần giảm giá nâng cấp này.
 
 Chi tiết kỹ thuật hơn có trong [README.md](README.md).

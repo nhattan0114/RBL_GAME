@@ -12,7 +12,7 @@ BuildingConfig.Order = {
 
 BuildingConfig.Types = {
 	WoodWall = {
-		displayName = "Tường Gỗ", icon = "🪵",
+		displayName = "Tường Gỗ", icon = "🚧",
 		description = "Hàng cọc nhọn chặn đường địch. Nâng được thành tường đá.",
 		size = 1, blocks = true, upgradesTo = "StoneWall",
 		levels = { { cost = 8, health = 400 } },
@@ -53,8 +53,8 @@ BuildingConfig.Types = {
 		size = 2, blocks = true, incomeInterval = 10, maxCount = 6,
 		levels = {
 			{ cost = 80, health = 220, income = 6 },
-			{ cost = 100, health = 340, income = 10 },
-			{ cost = 180, health = 520, income = 15 },
+			{ cost = 100, health = 340, income = 8 },
+			{ cost = 180, health = 520, income = 9 },
 		},
 	},
 	ArcherSchool = {

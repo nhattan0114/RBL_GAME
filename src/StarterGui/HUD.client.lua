@@ -1,6 +1,7 @@
 -- HUD: vàng, đêm hiện tại, thời tiết, máu và nút nâng cấp Lâu Đài, thông báo, bảng bắt đầu / kết quả.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 local ClientBus = require(ReplicatedStorage.Shared.ClientBus)
 local UI = require(ReplicatedStorage.Shared.UI)
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
@@ -162,7 +163,7 @@ local function refreshKeep()
 end
 
 local function refreshGold()
-	goldLabel.Text = "🪙 " .. gold.Value
+	goldLabel.Text = "💰 " .. gold.Value
 	refreshKeep()
 end
 
@@ -177,6 +178,28 @@ gold:GetPropertyChangedSignal("Value"):Connect(refreshGold)
 player:GetAttributeChangedSignal("DataUnavailable"):Connect(function()
 	notify("Không tải được dữ liệu, tiến trình lần này sẽ không được lưu", true)
 end)
+
+---------------------------------------------------------------- Giao diện có sẵn của Roblox
+
+-- Khung chat che góc trái chiến trường và nhận mất cú bấm đặt quân: ẩn lúc đầu, mở lại bằng nút chat.
+task.spawn(function()
+	for _ = 1, 10 do -- SetCore báo lỗi nếu CoreScript chưa sẵn sàng
+		if pcall(StarterGui.SetCore, StarterGui, "ChatActive", false) then
+			return
+		end
+		task.wait(0.5)
+	end
+end)
+
+-- Bảng xếp hạng chỉ có ích khi chơi nhiều người.
+local function refreshPlayerList()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, #Players:GetPlayers() > 1)
+end
+Players.PlayerAdded:Connect(refreshPlayerList)
+Players.PlayerRemoving:Connect(function()
+	task.defer(refreshPlayerList)
+end)
+refreshPlayerList()
 
 refreshGold()
 refreshTop()
