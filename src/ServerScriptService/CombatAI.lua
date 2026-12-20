@@ -72,7 +72,7 @@ local function refreshHealth(unit)
 	end
 end
 
--- options: healthScale, damageScale (sức mạnh theo đêm), home (vị trí đóng quân), owner (người chơi)
+-- options: healthScale, damageScale (sức mạnh theo đêm), home (vị trí đóng quân), facing (hướng nhìn), owner (người chơi)
 function CombatAI.Spawn(team, typeName, position, options)
 	options = options or {}
 	local config = UnitConfig.Types[typeName]
@@ -93,8 +93,9 @@ function CombatAI.Spawn(team, typeName, position, options)
 		model = model,
 		root = model.PrimaryPart,
 		position = Vector3.new(position.X, 0, position.Z),
-		facing = Vector3.new(0, 0, -1),
+		facing = options.facing or Vector3.new(0, 0, -1),
 		home = options.home,
+		homeFacing = options.facing or (options.home and GridUtil.CampFacing(options.home)), -- hướng nhìn khi đứng gác
 		owner = options.owner,
 		cooldown = 0,
 		retarget = random:NextNumber(0, RETARGET_TIME),
@@ -148,11 +149,23 @@ function CombatAI.Heal(unit, amount)
 	end
 end
 
-function CombatAI.SetHome(unit, position)
+function CombatAI.SetHome(unit, position, facing)
 	unit.home = position
+	unit.homeFacing = facing or GridUtil.CampFacing(position)
 	unit.targetUnit = nil
 	unit.repathIn = 0
 	unit.marching = true -- đi tới vị trí mới trước, chỉ đánh địch vừa tầm
+end
+
+CombatAI.MopUp = false -- WaveManager bật khi địch đã ra hết và chỉ còn vài tên
+
+-- Sau mỗi đêm, quân còn sống quay về đúng vị trí và hướng gác đã đặt.
+function CombatAI.ReturnHome()
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		unit.targetUnit = nil
+		unit.repathIn = 0
+		unit.marching = true
+	end
 end
 
 -- kind: "Arrow" có thể bị khiên đỡ hoàn toàn, "Melee" thì không.
@@ -170,7 +183,7 @@ function CombatAI.Damage(unit, amount, kind)
 		return
 	end
 	CombatAI.Remove(unit)
-	Effects.Play("Death", { position = unit.position, siege = unit.config.siege })
+	Effects.Play("Death", { position = unit.position, siege = unit.config.siege, boss = unit.config.boss })
 	if unit.team == "Enemy" then
 		CombatAI.EnemyKilled:Fire(unit)
 	else
@@ -225,16 +238,21 @@ local function beginAttack(unit, targetPosition)
 	unit.cooldown = unit.config.interval / speed
 	unit.attackCount = unit.attackCount + 1
 	unit.model:SetAttribute("AttackCount", unit.attackCount)
-	if unit.config.ranged then
+	if unit.config.slam then
+		-- Giơ chùy trước, đòn đập rơi xuống sau `windup` giây.
+		unit.slam = { left = unit.config.slam.windup, position = unit.position + unit.facing * unit.range * 0.75 }
+	elseif unit.config.ranged then
 		Effects.Play("Arrow", {
 			from = unit.position + Vector3.new(0, 3, 0),
 			to = targetPosition + Vector3.new(0, 2.5, 0),
 			speed = 90,
 		})
 	else
-		Effects.Play(unit.config.siege and "Slam" or "Melee", { position = targetPosition, radius = 4 })
+		Effects.Play(unit.config.siege and "RamHit" or "Melee", {
+			position = targetPosition, from = unit.position, weapon = unit.config.look.weapon,
+		})
 	end
-	return true
+	return not unit.config.slam -- đòn đập đất tự gây sát thương khi rơi xuống
 end
 
 local function damageOf(unit)
@@ -264,6 +282,44 @@ end
 local function attackKeep(unit)
 	if beginAttack(unit, Vector3.new(0, 0, 0)) then
 		CombatAI.KeepDamaged:Fire(damageOf(unit) * unit.config.buildingMultiplier)
+	end
+end
+
+-- Sát thương diện rộng lên một đội, hất văng từ tâm nổ.
+function CombatAI.DamageArea(team, center, radius, amount, knockback)
+	for _, target in ipairs(CombatAI.GetInRadius(team, center, radius)) do
+		local dx, dz = target.position.X - center.X, target.position.Z - center.Z
+		local length = math.max(math.sqrt(dx * dx + dz * dz), 0.1)
+		CombatAI.Damage(target, amount, "Blast")
+		local push = knockback * (1 - target.config.steadiness)
+		if target.alive and push > 0.05 then
+			CombatAI.Nudge(target, dx / length * push, dz / length * push)
+		end
+	end
+end
+
+local function stepSlam(unit, dt)
+	local slam = unit.slam
+	slam.left = slam.left - dt
+	if slam.left > 0 then
+		return
+	end
+	unit.slam = nil
+	local radius = unit.config.slam.radius
+	Effects.Play("BossSlam", { position = slam.position, radius = radius })
+	CombatAI.DamageArea("Ally", slam.position, radius, damageOf(unit), unit.config.knockback)
+	local buildingDamage = damageOf(unit) * unit.config.buildingMultiplier
+	local hit = {}
+	for _, building in pairs(BuildingServer.Buildings) do
+		if building.config.blocks and distanceToBuilding(slam.position, building) <= radius then
+			table.insert(hit, building)
+		end
+	end
+	for _, building in ipairs(hit) do
+		BuildingServer.Damage(building, buildingDamage)
+	end
+	if GridUtil.DistanceToKeep(slam.position) <= radius then
+		CombatAI.KeepDamaged:Fire(buildingDamage)
 	end
 end
 
@@ -424,6 +480,10 @@ end
 
 local function stepEnemy(unit, dt)
 	local config = unit.config
+	if unit.slam then
+		stepSlam(unit, dt)
+		return
+	end
 	unit.retarget = unit.retarget - dt
 	if unit.retarget <= 0 then
 		unit.retarget = RETARGET_TIME
@@ -502,6 +562,9 @@ local function stepAlly(unit, dt)
 			-- Không đuổi quá xa vị trí đóng quân, để giữ đội hình.
 			if near and flatDistance(near.position, unit.home) <= config.aggro then
 				unit.targetUnit = near
+			elseif CombatAI.MopUp and config.cost then
+				-- Tàn quân địch: lính rảnh tự truy kích, không đứng nhìn chúng bắn phá từ xa.
+				unit.targetUnit = CombatAI.GetNearest("Enemy", unit.position, math.huge)
 			end
 		end
 	end
@@ -518,6 +581,7 @@ local function stepAlly(unit, dt)
 	local goal = target and target.position or unit.home
 	if not target and flatDistance(unit.position, goal) < 1.5 then
 		unit.marching = nil
+		unit.facing = unit.homeFacing or unit.facing
 		setState(unit, "Idle")
 		return
 	end

@@ -50,6 +50,54 @@ local function applyLevel(building, level, branch)
 	AssetFactory.ApplyLevel(building.model, level)
 end
 
+-- Tường gồm 4 nhánh "ArmN/E/S/W". Chỉ hiện nhánh nối với tường, cổng, tháp bên cạnh để hàng tường liền mạch.
+local ARMS = {
+	{ name = "ArmN", x = 0, z = -1, opposite = "ArmS" }, { name = "ArmE", x = 1, z = 0, opposite = "ArmW" },
+	{ name = "ArmS", x = 0, z = 1, opposite = "ArmN" }, { name = "ArmW", x = -1, z = 0, opposite = "ArmE" },
+}
+
+local function refreshArms(building)
+	if not building.arms then
+		return
+	end
+	local cell, shown, count = building.cells[1], {}, 0
+	for _, arm in ipairs(ARMS) do
+		local other = cells[GridUtil.Key(cell.x + arm.x, cell.z + arm.z)]
+		if other and other.config.size == 1 then
+			shown[arm.name] = true
+			count = count + 1
+		end
+	end
+	if count == 0 then -- đứng một mình: theo hướng người chơi xoay
+		shown[building.rotation % 2 == 0 and "ArmE" or "ArmN"] = true
+		count = 1
+	end
+	if count == 1 then -- đầu hàng: kéo dài sang phía đối diện cho đủ ô
+		for _, arm in ipairs(ARMS) do
+			if shown[arm.name] then
+				shown[arm.opposite] = true
+				break
+			end
+		end
+	end
+	for name, arm in pairs(building.arms) do
+		arm.Parent = shown[name] and building.model or nil
+	end
+end
+
+local function refreshNeighbors(building)
+	if building.config.size ~= 1 then
+		return
+	end
+	local cell = building.cells[1]
+	for _, arm in ipairs(ARMS) do
+		local other = cells[GridUtil.Key(cell.x + arm.x, cell.z + arm.z)]
+		if other then
+			refreshArms(other)
+		end
+	end
+end
+
 -- Dựng model cho công trình theo loại hiện tại và gắn thông tin cho client đọc.
 local function createModel(building)
 	local model = ReplicatedStorage.Assets.Buildings[building.type]:Clone()
@@ -59,7 +107,17 @@ local function createModel(building)
 	model:SetAttribute("OwnerId", building.owner and building.owner.UserId or 0)
 	model:SetAttribute("Invested", building.invested)
 	applyLevel(building, 1)
-	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * building.rotation), 0))
+	building.arms = nil
+	if model:FindFirstChild("ArmN") then
+		building.arms = {}
+		for _, arm in ipairs(ARMS) do
+			building.arms[arm.name] = model[arm.name]
+		end
+	end
+	-- Công trình có nhánh tự xếp theo ô bên cạnh nên không xoay cả khối.
+	local turn = building.arms and 0 or building.rotation
+	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * turn), 0))
+	refreshArms(building)
 	model.Parent = workspace.Buildings
 end
 
@@ -82,6 +140,8 @@ local function create(owner, typeName, cx, cz, rotation, invested)
 	for _, cell in ipairs(building.cells) do
 		cells[GridUtil.Key(cell.x, cell.z)] = building
 	end
+	refreshArms(building)
+	refreshNeighbors(building)
 	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
 	BuildingServer.Changed:Fire()
 	return building
@@ -113,6 +173,7 @@ local function remove(building)
 	for _, cell in ipairs(building.cells) do
 		cells[GridUtil.Key(cell.x, cell.z)] = nil
 	end
+	refreshNeighbors(building)
 	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
 	building.model:Destroy()
 	BuildingServer.Changed:Fire()

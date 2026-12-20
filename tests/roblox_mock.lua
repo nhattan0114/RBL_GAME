@@ -125,8 +125,14 @@ NumberSequence = { new = simple("NumberSequence", { "a", "b" }) }
 NumberRange = { new = simple("NumberRange", { "Min", "Max" }) }
 TweenInfo = { new = simple("TweenInfo", { "Time" }) }
 RaycastParams = { new = function() return { FilterType = false, FilterDescendantsInstances = {} } end }
+local reseeds = {}
+-- Đặt lại mọi Random không có hạt giống, để kết quả một test không phụ thuộc các test chạy trước.
+function Mock.reseed(seed)
+	for _, set in ipairs(reseeds) do set(seed) end
+end
 Random = { new = function(seed)
 	local state = seed or 12345
+	if not seed then table.insert(reseeds, function(value) state = value end) end
 	local function nextValue()
 		state = (state * 1103515245 + 12345) % 2147483648
 		return state / 2147483648
@@ -203,6 +209,9 @@ local function merge(...)
 end
 local NIL = {}
 local CLASSES = {
+	PlayerGui = {}, UIStroke = { Color = color(), Thickness = 1 }, CornerWedgePart = BASE_PART, Decal = { Face = false, Texture = "" },
+	Attachment = { Position = v3(0, 0, 0) }, Clouds = { Cover = 0.5, Density = 0.7, Color = color() },
+	Trail = { Attachment0 = NIL, Attachment1 = NIL, Color = false, Transparency = false, Lifetime = 2, LightEmission = 0, FaceCamera = false, Enabled = true },
 	DataModel = {}, Workspace = { CurrentCamera = NIL, StreamingEnabled = true }, ReplicatedStorage = {}, ServerScriptService = {},
 	StarterGui = {}, StarterPlayer = {}, StarterPlayerScripts = {}, Folder = {}, RemoteEvent = {}, SoundService = {},
 	Lighting = { ClockTime = 14, Brightness = 2, ExposureCompensation = 0, Ambient = color(), OutdoorAmbient = color() }, Terrain = {},
@@ -222,9 +231,9 @@ local CLASSES = {
 	Frame = GUI_OBJECT, TextLabel = merge(GUI_OBJECT, TEXT), TextButton = merge(GUI_OBJECT, TEXT, { AutoButtonColor = true }),
 	UICorner = { CornerRadius = UDim.new(0, 8) }, UIScale = { Scale = 1 }, UISizeConstraint = { MaxSize = vec2(), MinSize = vec2() },
 	UIListLayout = { Padding = UDim.new(0, 0), SortOrder = false, FillDirection = false, HorizontalAlignment = false, VerticalAlignment = false },
-	Sound = { SoundId = "", Volume = 0.5, PlaybackSpeed = 1, RollOffMaxDistance = 1, RollOffMinDistance = 1 },
+	Sound = { SoundId = "", Volume = 0.5, PlaybackSpeed = 1, RollOffMaxDistance = 1, RollOffMinDistance = 1, Looped = false },
 	ParticleEmitter = { Texture = "", Color = false, Size = false, Transparency = false, Lifetime = false, Speed = false, SpreadAngle = false, Enabled = true,
-		Squash = false, Rate = 20, EmissionDirection = false, Orientation = false },
+		Squash = false, Rate = 20, EmissionDirection = false, Orientation = false, LightEmission = 0, Acceleration = v3(0, 0, 0) },
 	Fire = { Size = 5, Heat = 9, Enabled = true, Color = color() },
 }
 local SIGNALS = {
@@ -254,7 +263,7 @@ instanceMt.__index = function(self, key)
 		if value == NIL then return nil end
 		return value
 	end
-	if key == "Position" and s.props.CFrame then return s.props.CFrame.Position end
+	if key == "Position" and s.props.CFrame and s.props.Size then return s.props.CFrame.Position end
 	if methods[key] then return methods[key] end
 	if (SIGNALS[s.class] or {})[key] or SIGNALS.Instance[key] then
 		s.signals[key] = s.signals[key] or newSignal()
@@ -309,6 +318,14 @@ end
 
 function methods.SetCore() end
 function methods.SetCoreGuiEnabled() end
+function methods.IsDescendantOf(self, root)
+	local node = state[self].parent
+	while node do
+		if node == root then return true end
+		node = state[node].parent
+	end
+	return false
+end
 function methods.FindFirstChild(self, name)
 	for _, child in ipairs(state[self].children) do if state[child].name == name then return child end end
 end
@@ -334,7 +351,7 @@ function methods.GetDescendants(self)
 end
 function methods.IsA(self, class)
 	local own = state[self].class
-	return own == class or class == "Instance" or (class == "BasePart" and (own == "Part" or own == "WedgePart" or own == "SpawnLocation"))
+	return own == class or class == "Instance" or (class == "BasePart" and (own == "Part" or own == "WedgePart" or own == "CornerWedgePart" or own == "SpawnLocation"))
 end
 function methods.SetAttribute(self, name, value)
 	local s = state[self]
@@ -378,10 +395,17 @@ function methods.Clone(self)
 end
 function methods.GetPivot(self) return self.PrimaryPart.CFrame end
 function methods.PivotTo(self, target)
-	local inverse = self.PrimaryPart.CFrame:Inverse()
+	local primary = self.PrimaryPart
+	local inverse = primary.CFrame:Inverse()
 	for _, part in ipairs(methods.GetDescendants(self)) do
-		if methods.IsA(part, "BasePart") then part.CFrame = target * (inverse * part.CFrame) end
+		if part == primary then
+			part.CFrame = target -- gán thẳng để sai số làm tròn không tích lũy
+		elseif methods.IsA(part, "BasePart") then part.CFrame = target * (inverse * part.CFrame) end
 	end
+end
+function methods.BulkMoveTo(_, parts, frames)
+	assert(#parts == #frames, "BulkMoveTo: hai danh sách phải dài bằng nhau")
+	for i, part in ipairs(parts) do part.CFrame = frames[i] end
 end
 function methods.Play() end
 function methods.SetMaterialColor(_, material, value) assert(typeof(material) == "EnumItem" and typeof(value) == "Color3") end
@@ -551,6 +575,12 @@ function methods.ViewportPointToRay(self, x, y)
 	local direction = v3((x / size.X * 2 - 1) * t * size.X / size.Y, (1 - y / size.Y * 2) * t, -1).Unit
 	return { Origin = self.CFrame.Position, Direction = rotate(self.CFrame.r, direction) }
 end
+function methods.WorldToViewportPoint(self, point)
+	local size, t = self.ViewportSize, math.tan(math.rad(35))
+	local p = self.CFrame:Inverse() * point
+	local x, y = p.X / -p.Z / (t * size.X / size.Y), p.Y / -p.Z / t
+	return v3((x + 1) / 2 * size.X, (1 - y) / 2 * size.Y, -p.Z), p.Z < 0 and math.abs(x) <= 1 and math.abs(y) <= 1
+end
 function methods.Raycast(_, origin, direction, params)
 	local best, bestT = nil, 1
 	for _, root in ipairs(params.FilterDescendantsInstances) do
@@ -635,6 +665,7 @@ function Mock.addPlayer(name, userId)
 	local players = game_:GetService("Players")
 	local player = create("Player")
 	player.Name, player.DisplayName, player.UserId = name, name, userId
+	create("PlayerGui").Parent = player
 	player.Parent = players
 	if not players.LocalPlayer then players.LocalPlayer = player end
 	players.PlayerAdded:Fire(player)

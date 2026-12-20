@@ -45,7 +45,7 @@ local BuildingConfig = {}
 
 BuildingConfig.Order = {
 	"WoodWall", "StoneWall", "WoodGate", "StoneGate", "WoodTower", "StoneTower",
-	"House", "ArcherSchool", "InfantrySchool",
+	"CatapultTower", "House", "ArcherSchool", "InfantrySchool",
 }
 
 BuildingConfig.Types = {
@@ -85,14 +85,26 @@ BuildingConfig.Types = {
 		size = 1, blocks = true, attack = "Arrow", projectileSpeed = 130, replaces = "WoodTower",
 		levels = { { cost = 160, health = 600, damage = 45, range = 20, interval = 1 } },
 	},
+	-- minRange: không bắn được địch ở quá gần. splash: bán kính nổ, tính theo đơn vị tầm.
+	CatapultTower = {
+		displayName = "Tháp Máy Bắn Đá", icon = "☄️",
+		description = "Ném đá trúng cả nhóm địch. Không bắn được địch áp sát.",
+		size = 2, blocks = true, attack = "Stone", projectileSpeed = 48,
+		levels = {
+			{ cost = 220, health = 700, damage = 55, range = 26, minRange = 7, splash = 4, interval = 4.5 },
+			{ cost = 260, health = 900, damage = 90, range = 28, minRange = 7, splash = 4.5, interval = 4.2 },
+			{ cost = 480, health = 1200, damage = 150, range = 30, minRange = 7, splash = 5, interval = 4 },
+		},
+	},
+	-- housing: số lính mỗi người được nuôi thêm khi nhà còn đứng.
 	House = {
 		displayName = "Nhà Dân", icon = "🏠",
-		description = "Sinh vàng đều đặn. Tối đa 6 nhà.",
-		size = 2, blocks = true, incomeInterval = 10, maxCount = 6,
+		description = "Sinh vàng và tăng giới hạn quân số. Tối đa 10 nhà.",
+		size = 2, blocks = true, incomeInterval = 10, maxCount = 10,
 		levels = {
-			{ cost = 80, health = 220, income = 6 },
-			{ cost = 100, health = 340, income = 8 },
-			{ cost = 180, health = 520, income = 9 },
+			{ cost = 80, health = 220, income = 6, housing = 1 },
+			{ cost = 100, health = 340, income = 8, housing = 2 },
+			{ cost = 180, health = 520, income = 10, housing = 3 },
 		},
 	},
 	ArcherSchool = {
@@ -212,8 +224,8 @@ local GameConfig = {
 		{ cost = 0, health = 1500, armyCap = 15, towerBonus = 0, tax = 0 },
 		{ cost = 300, health = 2200, armyCap = 24, towerBonus = 0.3, tax = 40 },
 		{ cost = 800, health = 3200, armyCap = 34, towerBonus = 0.8, tax = 60 },
-		{ cost = 2000, health = 5000, armyCap = 46, towerBonus = 1.7, tax = 70 },
-		{ cost = 4500, health = 9000, armyCap = 60, towerBonus = 3, tax = 80 },
+		{ cost = 1700, health = 5000, armyCap = 46, towerBonus = 1.7, tax = 70 },
+		{ cost = 3500, health = 9000, armyCap = 60, towerBonus = 3, tax = 80 },
 	},
 	ELITE_CASTLE_LEVEL = 3, -- cấp Lâu Đài để mua lính cao cấp
 	CASTLE_DAWN_REPAIR = 0.3, -- mỗi sáng Lâu Đài hồi 30% máu tối đa
@@ -258,25 +270,61 @@ return GameConfig
 </Item>
 <Item class="ModuleScript" referent="RBX11"><Properties>
 <string name="Name">SoundConfig</string>
-<ProtectedString name="Source"><![CDATA[-- Âm thanh dùng file có sẵn trong Roblox (rbxasset://), không cần tải asset.
--- Muốn thay âm thanh riêng: đổi id thành "rbxassetid://<số>".
-return {
-	Build = { id = "rbxasset://sounds/switch.wav", volume = 0.5 },
-	Upgrade = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.4 },
-	Sell = { id = "rbxasset://sounds/clickfast.wav", volume = 0.5 },
-	Error = { id = "rbxasset://sounds/bass.wav", volume = 0.4 },
-	Arrow = { id = "rbxasset://sounds/swordslash.wav", volume = 0.15, speed = 1.8 },
-	Block = { id = "rbxasset://sounds/switch.wav", volume = 0.25, speed = 1.6 },
-	Recruit = { id = "rbxasset://sounds/unsheath.wav", volume = 0.4, speed = 1.2 },
-	Skill = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.5, speed = 0.6 },
-	Melee = { id = "rbxasset://sounds/swordlunge.wav", volume = 0.12, speed = 1.2 },
-	Explosion = { id = "rbxasset://sounds/collide.wav", volume = 0.5, speed = 0.7 },
-	Collapse = { id = "rbxasset://sounds/collide.wav", volume = 0.8, speed = 0.5 },
-	Thunder = { id = "rbxasset://sounds/collide.wav", volume = 0.7, speed = 0.25 },
-	WaveStart = { id = "rbxasset://sounds/unsheath.wav", volume = 0.8, speed = 0.7 },
-	Win = { id = "rbxasset://sounds/victory.wav", volume = 0.8 },
-	Lose = { id = "rbxasset://sounds/bass.wav", volume = 1, speed = 0.5 },
+<ProtectedString name="Source"><![CDATA[-- Âm thanh lấy từ thư viện miễn phí ProSoundEffects trên Creator Store của Roblox.
+-- ids: có nhiều file thì mỗi lần phát chọn ngẫu nhiên một file để đỡ lặp.
+-- speed: tốc độ phát (cao hơn 1 thì tiếng cao và nhanh hơn). gap: số giây tối thiểu giữa hai lần phát.
+-- range: khoảng cách (studs) nghe rõ. length: cắt tiếng dài sau chừng này giây.
+local function sfx(...)
+	local ids = {}
+	for _, id in ipairs({ ... }) do
+		table.insert(ids, "rbxassetid://" .. id)
+	end
+	return ids
+end
+
+local SoundConfig = {}
+
+SoundConfig.Effects = {
+	Build = { ids = sfx(9114756156, 9114755819), volume = 0.5 },
+	Upgrade = { ids = sfx(9116394545, 9116394876), volume = 0.6 },
+	Sell = { ids = sfx(9113849651, 9113850111), volume = 0.6 },
+	Error = { ids = sfx(9113470020), volume = 0.35, speed = 1.4, length = 0.5 },
+	Recruit = { ids = sfx(9119746592), volume = 0.3, speed = 1.2 },
+	Order = { ids = sfx(9113817566), volume = 0.6, speed = 1.2 },
+	Skill = { ids = sfx(9116384485), volume = 0.7 },
+
+	Arrow = { ids = sfx(9113167619, 9113166993, 9113167197), volume = 0.22, speed = 1.3, gap = 0.12 },
+	ArrowHit = { ids = sfx(9113161406, 9113161857, 9113161146), volume = 0.2, speed = 1.1, gap = 0.15 },
+	Swing = { ids = sfx(9120742710, 9113319122), volume = 0.2, gap = 0.12 },
+	SwordHit = { ids = sfx(9119746592, 9119746751, 9119746598, 9119746759), volume = 0.22, gap = 0.12 },
+	SpearHit = { ids = sfx(9113480915, 9113481839), volume = 0.25, speed = 1.3, gap = 0.14 },
+	Block = { ids = sfx(9119073323, 9119072899, 9119073615), volume = 0.3, gap = 0.12 },
+	Death = { ids = sfx(9113469292, 9113475819), volume = 0.3, gap = 0.2 },
+
+	RamHit = { ids = sfx(9114753855), volume = 0.5, speed = 0.7, gap = 0.2, length = 1 },
+	CatapultFire = { ids = sfx(17283613561), volume = 0.5, gap = 0.2 },
+	StoneHit = { ids = sfx(9118614058, 9118613208), volume = 0.7, speed = 0.85, gap = 0.15 },
+	Collapse = { ids = sfx(9120957636, 9120828393), volume = 0.7, gap = 0.3 },
+
+	BossRoar = { ids = sfx(9113980319), volume = 1, speed = 0.7, range = 400 },
+	BossSlam = { ids = sfx(9116478399), volume = 1, speed = 0.8, range = 250 },
+	BossDeath = { ids = sfx(9113980512), volume = 0.9, speed = 0.6, range = 400 },
+
+	Thunder = { ids = sfx(9120018172, 9120018216), volume = 0.7 },
+	WaveStart = { ids = sfx(9114821667, 9114821991), volume = 0.6, speed = 0.8 },
+	Win = { ids = sfx(9120974911, 9120974402), volume = 0.8 },
+	Lose = { ids = sfx(9113223789), volume = 0.7, speed = 0.9, length = 7 },
 }
+
+-- Âm nền lặp lại, chuyển dần theo ngày đêm và thời tiết.
+SoundConfig.Ambience = {
+	Birds = { id = "rbxassetid://9112831284", volume = 0.25 },
+	Crickets = { id = "rbxassetid://9112764546", volume = 0.18 },
+	Rain = { id = "rbxassetid://9112853287", volume = 0.45 },
+	Wind = { id = "rbxassetid://9114057104", volume = 0.2 },
+}
+
+return SoundConfig
 ]]></ProtectedString>
 </Properties>
 </Item>
@@ -304,7 +352,7 @@ UnitConfig.Types = {
 		description = "Rẻ nhất, dùng để lấp chỗ trống.",
 		damage = 12, health = 40, range = 2, speed = 8, interval = 1.1, aggro = 22,
 		knockback = 0.3, steadiness = 0, buildingMultiplier = 1,
-		look = { weapon = "Pitchfork", head = "StrawHat" },
+		look = { weapon = "Pitchfork", head = "StrawHat", outfit = "peasant" },
 	},
 	Spearman = {
 		displayName = "Lính Giáo", icon = "🔱", class = "Infantry", cost = 30, bounty = 6,
@@ -312,7 +360,7 @@ UnitConfig.Types = {
 		damage = 25, health = 90, range = 2, speed = 8, interval = 1.2, aggro = 22,
 		bonusAgainst = { Cavalry = 1.5 },
 		knockback = 0.6, steadiness = 0.3, buildingMultiplier = 1,
-		look = { weapon = "Spear", head = "Kettle" },
+		look = { weapon = "Spear", head = "Kettle", outfit = "soldier" },
 	},
 	Swordsman = {
 		displayName = "Lính Kiếm Khiên", icon = "⚔️", class = "Infantry", cost = 40, bounty = 8,
@@ -320,7 +368,7 @@ UnitConfig.Types = {
 		damage = 20, health = 150, range = 2, speed = 7, interval = 1, aggro = 18,
 		blockArrow = 0.6,
 		knockback = 0.8, steadiness = 0.9, buildingMultiplier = 1,
-		look = { weapon = "Sword", head = "Nasal", shield = true },
+		look = { weapon = "Sword", head = "Visor", outfit = "knight", shield = true },
 	},
 	Archer = {
 		displayName = "Cung Thủ", icon = "🏹", class = "Archer", cost = 50, bounty = 8,
@@ -328,14 +376,14 @@ UnitConfig.Types = {
 		damage = 40, health = 60, range = 16, speed = 8, interval = 1.8, aggro = 42,
 		ranged = true, shootsBuildings = true,
 		knockback = 0, steadiness = 0, buildingMultiplier = 0.3,
-		look = { weapon = "Bow", head = "Hood" },
+		look = { weapon = "Bow", head = "Hood", outfit = "ranger" },
 	},
 	Cavalry = {
 		displayName = "Kỵ Binh", icon = "🐎", class = "Cavalry", cost = 80, bounty = 12,
 		description = "Rất nhanh, húc văng đối thủ. Sợ lính giáo.",
 		damage = 30, health = 130, range = 2, speed = 17, interval = 1.2, aggro = 45,
 		knockback = 2.4, steadiness = 0.5, buildingMultiplier = 0.8,
-		look = { weapon = "Spear", head = "Nasal", horse = true },
+		look = { weapon = "Lance", head = "Visor", outfit = "knight", horse = true },
 	},
 	Ram = {
 		displayName = "Xe Công Thành", class = "Siege", bounty = 25,
@@ -351,12 +399,21 @@ UnitConfig.Types = {
 		knockback = 0, steadiness = 1, buildingMultiplier = 1,
 		look = { ram = true },
 	},
+	-- Trùm xuất hiện mỗi 10 đêm: đập đất gây sát thương diện rộng lên cả lính lẫn công trình.
+	-- slam: bán kính (studs) và thời gian giơ chùy trước khi đập (giây).
+	Giant = {
+		displayName = "Khổng Lồ", icon = "👹", class = "Boss", bounty = 150, boss = true,
+		damage = 32, health = 850, range = 4, speed = 4.5, interval = 3.2, aggro = 16,
+		straight = true, slam = { radius = 9, windup = 0.55 },
+		knockback = 4, steadiness = 1, buildingMultiplier = 2,
+		look = { weapon = "Club", head = "Horns", outfit = "giant", scale = 3 },
+	},
 	Commander = {
 		displayName = "Chỉ Huy", icon = "👑", class = "Commander",
 		damage = 45, health = 800, range = 2, speed = 11, interval = 1, aggro = 16,
 		blockArrow = 0.6,
 		knockback = 1.2, steadiness = 0.9, buildingMultiplier = 1,
-		look = { weapon = "Sword", head = "Crown", shield = true, cape = true, scale = 1.25 },
+		look = { weapon = "Sword", head = "Crown", outfit = "knight", shield = true, cape = true, scale = 1.25 },
 	},
 }
 
@@ -435,16 +492,25 @@ function WaveConfig.SoldierCount(night)
 	return math.min(count, WaveConfig.MAX_SOLDIERS)
 end
 
--- Trại tham chiến: 1=Bắc 2=Đông 3=Nam 4=Tây.
-function WaveConfig.Gates(night)
-	if night < 8 then
-		return { 1 }
-	elseif night < 18 then
-		return { 1, 3 }
-	elseif night < 30 then
-		return { 1, 3, 2 }
+-- Số trại cùng xuất quân: đêm 1-10 một trại, đêm 11-20 hai trại, từ đêm 21 ba trại.
+function WaveConfig.GateCount(night)
+	return math.clamp(math.ceil(night / 10), 1, 3)
+end
+
+-- Bốc thăm trại tham chiến: 1=Bắc 2=Đông 3=Nam 4=Tây.
+function WaveConfig.PickGates(night, random)
+	local pool, gates = { 1, 2, 3, 4 }, {}
+	for _ = 1, WaveConfig.GateCount(night) do
+		table.insert(gates, table.remove(pool, random:NextInteger(1, #pool)))
 	end
-	return { 1, 3, 2, 4 }
+	table.sort(gates)
+	return gates
+end
+
+WaveConfig.BOSS_EVERY = 10
+
+function WaveConfig.HasBoss(night)
+	return night % WaveConfig.BOSS_EVERY == 0
 end
 
 -- Tỉ lệ từng loại lính theo đêm.
@@ -465,14 +531,14 @@ local function weightsFor(night)
 	return weights
 end
 
--- Danh sách lính của một đêm, đã trộn đều. Xe công thành đi kèm, không tính vào số lính.
+-- Danh sách lính của một đêm, đã trộn đều. Xe công thành và trùm đi kèm, không tính vào số lính.
 function WaveConfig.Compose(night)
 	local weights = weightsFor(night)
 	local total = 0
 	for _, entry in ipairs(weights) do
 		total = total + entry.weight
 	end
-	local eliteShare = math.clamp((night - 14) / 60, 0, 0.6) -- lính cao cấp từ đêm 15
+	local eliteShare = math.clamp((night - 14) / 50, 0, 0.7) -- lính cao cấp từ đêm 15
 	local list = {}
 	local credit, eliteCredit = {}, 0
 	for _ = 1, WaveConfig.SoldierCount(night) do
@@ -504,6 +570,9 @@ function WaveConfig.Compose(night)
 			table.insert(siege, "ArmoredRam")
 		end
 	end
+	if WaveConfig.HasBoss(night) then
+		table.insert(siege, "Giant")
+	end
 	return list, siege
 end
 
@@ -517,7 +586,7 @@ end
 -- Vàng hạ địch: đủ 100% tới đêm BOUNTY_FADE_NIGHT, rồi giảm đều còn BOUNTY_FINAL_SCALE ở đêm cuối.
 -- Số địch tăng mỗi đêm nên không giảm thì cuối trận sẽ thừa vàng.
 WaveConfig.BOUNTY_FADE_NIGHT = 20
-WaveConfig.BOUNTY_FINAL_SCALE = 0.1
+WaveConfig.BOUNTY_FINAL_SCALE = 0.05
 
 function WaveConfig.Bounty(base, night)
 	local fade = WaveConfig.BOUNTY_FADE_NIGHT
@@ -542,10 +611,11 @@ local Signal = require(script.Parent.Signal)
 local ClientBus = {
 	BuildRequested = Signal.new(), -- (typeName) chọn/hủy công trình để đặt
 	UnitRequested = Signal.new(), -- (typeName) chọn/hủy lính để mua
-	OrderRequested = Signal.new(), -- ("Commander" | "Rally" | "Unit") chọn điểm đến cho quân
+	OrderRequested = Signal.new(), -- ("Commander" | "Rally" | "Unit" | "Face") chọn điểm đến hoặc hướng nhìn cho quân
 	ModeChanged = Signal.new(), -- (mode, name): "None" | "Build" | "Recruit" | "Order"
-	SelectionChanged = Signal.new(), -- (model | nil) công trình hoặc lính đang được chọn
+	SelectionChanged = Signal.new(), -- (công trình | nil, {lính}) những gì đang được chọn
 	Notify = Signal.new(), -- (text, isError)
+	Shake = Signal.new(), -- (độ mạnh, vị trí) rung camera
 }
 
 return ClientBus
@@ -607,6 +677,14 @@ function GridUtil.IsBuildable(cx, cz)
 		return false, "Quá sát Lâu Đài"
 	end
 	return true
+end
+
+-- Hướng nhìn mặc định của lính: về phía trại địch đối diện với chỗ đứng.
+function GridUtil.CampFacing(pos)
+	if math.abs(pos.X) > math.abs(pos.Z) then
+		return Vector3.new(pos.X > 0 and 1 or -1, 0, 0)
+	end
+	return Vector3.new(0, 0, pos.Z > 0 and 1 or -1)
 end
 
 -- Khoảng cách từ một điểm tới mép Lâu Đài.
@@ -789,7 +867,7 @@ return UI
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX28"><Properties>
-<string name="Name">MoveUnit</string>
+<string name="Name">MoveUnits</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX29"><Properties>
@@ -797,35 +875,39 @@ return UI
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX30"><Properties>
-<string name="Name">DismissUnit</string>
+<string name="Name">FaceUnits</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX31"><Properties>
-<string name="Name">UpgradeCastle</string>
+<string name="Name">DismissUnits</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX32"><Properties>
-<string name="Name">UpgradeCommander</string>
+<string name="Name">UpgradeCastle</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX33"><Properties>
-<string name="Name">UseSkill</string>
+<string name="Name">UpgradeCommander</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX34"><Properties>
-<string name="Name">Effect</string>
+<string name="Name">UseSkill</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX35"><Properties>
+<string name="Name">Effect</string>
+</Properties>
+</Item>
+<Item class="RemoteEvent" referent="RBX36"><Properties>
 <string name="Name">Notify</string>
 </Properties>
 </Item>
 </Item>
 </Item>
-<Item class="ServerScriptService" referent="RBX36"><Properties>
+<Item class="ServerScriptService" referent="RBX37"><Properties>
 <string name="Name">ServerScriptService</string>
 </Properties>
-<Item class="ModuleScript" referent="RBX37"><Properties>
+<Item class="ModuleScript" referent="RBX38"><Properties>
 <string name="Name">ArmyServer</string>
 <ProtectedString name="Source"><![CDATA[-- Mua từng người lính, điều quân và cho giải ngũ. Client chỉ gửi yêu cầu, mọi kiểm tra nằm ở đây.
 local Players = game:GetService("Players")
@@ -834,6 +916,7 @@ local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local BuildingServer = require(script.Parent.BuildingServer)
+local Buffs = require(script.Parent.Buffs)
 local CastleServer = require(script.Parent.CastleServer)
 local CombatAI = require(script.Parent.CombatAI)
 local EconomyManager = require(script.Parent.EconomyManager)
@@ -843,6 +926,7 @@ local ArmyServer = {}
 
 local ROW = 8 -- số lính mỗi hàng khi tập hợp
 local SPACING = 3
+local MAX_GROUP = 200 -- số lính tối đa trong một lệnh
 
 local function isFinite(value)
 	return type(value) == "number" and value == value and math.abs(value) < 10000
@@ -867,22 +951,45 @@ local function validPoint(point)
 	return Vector3.new(point.X, 0, point.Z)
 end
 
--- Điểm trống gần `x, z` nhất trong bán kính 3 ô.
-local function nearestFree(x, z)
-	if isFree(x, z) then
+-- Điểm trống gần `x, z` nhất trong bán kính 3 ô, không trùng chỗ đã chia cho lính khác.
+local function nearestFree(x, z, taken)
+	local function usable(px, pz)
+		if not isFree(px, pz) then
+			return false
+		end
+		for _, spot in ipairs(taken) do
+			if math.abs(spot.X - px) < 2 and math.abs(spot.Z - pz) < 2 then
+				return false
+			end
+		end
+		return true
+	end
+	if usable(x, z) then
 		return Vector3.new(x, 0, z)
 	end
 	for ring = 1, 3 do
 		for dx = -ring, ring do
 			for dz = -ring, ring do
 				local px, pz = x + dx * GameConfig.GRID_SIZE, z + dz * GameConfig.GRID_SIZE
-				if math.max(math.abs(dx), math.abs(dz)) == ring and isFree(px, pz) then
+				if math.max(math.abs(dx), math.abs(dz)) == ring and usable(px, pz) then
 					return Vector3.new(px, 0, pz)
 				end
 			end
 		end
 	end
 	return nil
+end
+
+-- Hướng nhìn do client gửi, đã chuẩn hóa; nil nếu không hợp lệ.
+local function validFacing(facing)
+	if typeof(facing) ~= "Vector3" or not isFinite(facing.X) or not isFinite(facing.Z) then
+		return nil
+	end
+	local length = math.sqrt(facing.X * facing.X + facing.Z * facing.Z)
+	if length < 0.01 then
+		return nil
+	end
+	return Vector3.new(facing.X / length, 0, facing.Z / length)
 end
 
 local function ownedSoldiers(player)
@@ -909,7 +1016,28 @@ local function ownUnit(player, model)
 	return nil
 end
 
-function ArmyServer.Buy(player, typeName, point)
+-- Lọc danh sách model client gửi lên: chỉ giữ quân của chính người chơi, mỗi lính một lần.
+local function ownUnits(player, models)
+	local units, seen = {}, {}
+	if typeof(models) ~= "table" then
+		return units
+	end
+	for index = 1, MAX_GROUP do
+		local unit = models[index] ~= nil and ownUnit(player, models[index])
+		if unit and not seen[unit] then
+			seen[unit] = true
+			table.insert(units, unit)
+		end
+	end
+	return units
+end
+
+-- Số lính tối đa mỗi người: theo cấp Lâu Đài, cộng thêm từ nhà dân.
+function ArmyServer.Cap()
+	return CastleServer.Stats().armyCap + Buffs.Housing()
+end
+
+function ArmyServer.Buy(player, typeName, point, facing)
 	local config = type(typeName) == "string" and UnitConfig.Types[typeName]
 	if not config or not config.cost then
 		return false, "Yêu cầu không hợp lệ"
@@ -921,44 +1049,24 @@ function ArmyServer.Buy(player, typeName, point)
 	if not position then
 		return false, reason
 	end
-	local cap = CastleServer.Stats().armyCap
+	local cap = ArmyServer.Cap()
 	if #ownedSoldiers(player) >= cap then
-		return false, "Đã đủ " .. cap .. " lính, hãy nâng cấp Lâu Đài"
+		return false, "Đã đủ " .. cap .. " lính, hãy xây Nhà Dân hoặc nâng cấp Lâu Đài"
 	end
 	if not EconomyManager.TrySpend(player, config.cost) then
 		return false, "Không đủ vàng"
 	end
-	local unit = CombatAI.Spawn("Ally", typeName, position, { home = position, owner = player })
+	local unit = CombatAI.Spawn("Ally", typeName, position, {
+		home = position, owner = player, facing = validFacing(facing) or GridUtil.CampFacing(position),
+	})
 	Effects.Play("Recruit", { position = position })
 	ArmyServer.PublishCounts()
 	return true, unit
 end
 
-function ArmyServer.Move(player, model, point)
-	local unit = ownUnit(player, model)
-	if not unit then
-		return false, "Đây không phải lính của bạn"
-	end
-	local position, reason = validPoint(point)
-	if not position then
-		return false, reason
-	end
-	CombatAI.SetHome(unit, position)
-	Effects.Play("Order", { position = position })
-	return true
-end
-
--- Tập hợp toàn quân quanh một điểm: bộ binh hàng trước (phía xa Lâu Đài), cung thủ hàng sau.
-function ArmyServer.Rally(player, point)
-	local center, reason = validPoint(point)
-	if not center then
-		return false, reason
-	end
-	local soldiers = ownedSoldiers(player)
-	if #soldiers == 0 then
-		return false, "Bạn chưa có lính nào"
-	end
-	table.sort(soldiers, function(a, b)
+-- Xếp đội hình nhìn về `facing`: bộ binh hàng trước, cung thủ hàng sau. `center` là giữa hàng đầu.
+local function formUp(units, center, facing)
+	table.sort(units, function(a, b)
 		local ar, br = a.config.ranged and 1 or 0, b.config.ranged and 1 or 0
 		if ar ~= br then
 			return ar < br
@@ -968,31 +1076,75 @@ function ArmyServer.Rally(player, point)
 		end
 		return a.id < b.id
 	end)
-	-- Hướng ra ngoài theo trục chính, để hàng quân song song với tường.
-	local ox, oz = 0, center.Z > 0 and 1 or -1
-	if math.abs(center.X) > math.abs(center.Z) then
-		ox, oz = center.X > 0 and 1 or -1, 0
-	end
-	for index, unit in ipairs(soldiers) do
+	local taken = {}
+	for index, unit in ipairs(units) do
 		local row = math.floor((index - 1) / ROW)
-		local inRow = math.min(ROW, #soldiers - row * ROW)
+		local inRow = math.min(ROW, #units - row * ROW)
 		local side = ((index - 1) % ROW - (inRow - 1) / 2) * SPACING
 		local back = -row * SPACING
-		local home = nearestFree(center.X + ox * back + oz * side, center.Z + oz * back + ox * side)
-		CombatAI.SetHome(unit, home or center)
+		local home = nearestFree(center.X + facing.X * back - facing.Z * side, center.Z + facing.Z * back + facing.X * side, taken)
+		home = home or center
+		table.insert(taken, home)
+		CombatAI.SetHome(unit, home, facing)
 	end
+end
+
+-- Điều một hoặc nhiều lính tới `point`, đứng nhìn về `facing` (mặc định: trại địch đối diện).
+function ArmyServer.Move(player, models, point, facing)
+	local units = ownUnits(player, models)
+	if #units == 0 then
+		return false, "Chưa chọn lính nào của bạn"
+	end
+	local position, reason = validPoint(point)
+	if not position then
+		return false, reason
+	end
+	formUp(units, position, validFacing(facing) or GridUtil.CampFacing(position))
+	Effects.Play("Order", { position = position })
+	return true
+end
+
+-- Cho lính đứng tại chỗ quay mặt về một hướng.
+function ArmyServer.Face(player, models, facing)
+	local units = ownUnits(player, models)
+	local direction = validFacing(facing)
+	if #units == 0 or not direction then
+		return false, "Yêu cầu không hợp lệ"
+	end
+	for _, unit in ipairs(units) do
+		unit.homeFacing = direction
+	end
+	return true
+end
+
+-- Tập hợp toàn quân quanh một điểm.
+function ArmyServer.Rally(player, point, facing)
+	local center, reason = validPoint(point)
+	if not center then
+		return false, reason
+	end
+	local soldiers = ownedSoldiers(player)
+	if #soldiers == 0 then
+		return false, "Bạn chưa có lính nào"
+	end
+	formUp(soldiers, center, validFacing(facing) or GridUtil.CampFacing(center))
 	Effects.Play("Order", { position = center })
 	return true
 end
 
-function ArmyServer.Dismiss(player, model)
-	local unit = ownUnit(player, model)
-	if not unit or not unit.config.cost then
+function ArmyServer.Dismiss(player, models)
+	local refund, count = 0, 0
+	for _, unit in ipairs(ownUnits(player, models)) do
+		if unit.config.cost then
+			refund = refund + math.floor(unit.config.cost * GameConfig.DISMISS_REFUND * unit.health / unit.maxHealth)
+			count = count + 1
+			CombatAI.Remove(unit)
+		end
+	end
+	if count == 0 then
 		return false, "Không thể cho giải ngũ"
 	end
-	local refund = math.floor(unit.config.cost * GameConfig.DISMISS_REFUND * unit.health / unit.maxHealth)
 	EconomyManager.Add(player, refund)
-	CombatAI.Remove(unit)
 	ArmyServer.PublishCounts()
 	return true, refund
 end
@@ -1009,7 +1161,7 @@ return ArmyServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX38"><Properties>
+<Item class="ModuleScript" referent="RBX39"><Properties>
 <string name="Name">AssetFactory</string>
 <ProtectedString name="Source"><![CDATA[-- Sinh prefab (Model) cho công trình và lính vào ReplicatedStorage.Assets.
 -- Nếu trong Assets.Buildings / Assets.Units đã có Model trùng tên (do bạn tự làm) thì giữ nguyên.
@@ -1023,20 +1175,24 @@ local Shapes = require(script.Parent.Shapes)
 local AssetFactory = {}
 
 local M = Enum.Material
-local STONE = Color3.fromRGB(168, 163, 154)
-local DARK_STONE = Color3.fromRGB(124, 120, 114)
-local WOOD = Color3.fromRGB(139, 98, 61)
-local DARK_WOOD = Color3.fromRGB(92, 64, 42)
+local STONE = Color3.fromRGB(160, 164, 170)
+local DARK_STONE = Color3.fromRGB(122, 127, 135)
+local LIGHT_STONE = Color3.fromRGB(184, 188, 193)
+local WOOD = Color3.fromRGB(140, 92, 58)
+local DARK_WOOD = Color3.fromRGB(96, 62, 40)
+local LIGHT_WOOD = Color3.fromRGB(206, 160, 110)
+local LEATHER = Color3.fromRGB(122, 80, 50)
+local HOOD_GREEN = Color3.fromRGB(62, 118, 62)
 local THATCH = Color3.fromRGB(196, 160, 92)
 local PLASTER = Color3.fromRGB(232, 217, 186)
 local ROOF_RED = Color3.fromRGB(166, 78, 54)
-local ROOF_BLUE = Color3.fromRGB(58, 90, 152)
+local ROOF_BLUE = Color3.fromRGB(52, 112, 196)
 local ROOF_GREEN = Color3.fromRGB(72, 112, 78)
 local STEEL = Color3.fromRGB(198, 204, 212)
 local IRON = Color3.fromRGB(84, 86, 92)
 local GOLD = Color3.fromRGB(236, 190, 82)
-local SKIN = Color3.fromRGB(232, 190, 154)
-local ALLY_CLOTH = Color3.fromRGB(52, 98, 186)
+local SKIN = Color3.fromRGB(240, 200, 160)
+local ALLY_CLOTH = Color3.fromRGB(42, 98, 200)
 
 -- Màu viền theo cấp công trình.
 local TRIM_COLORS = {
@@ -1085,49 +1241,95 @@ local function makeSolid(model, config)
 	part.CanQuery = false
 end
 
--- Cung thủ đứng trên tháp, "Turret" là cây cung xoay theo mục tiêu.
+-- Cung thủ đứng trên tháp. Client xoay cả khối "Shooter" về phía mục tiêu theo part "Turret".
+local function newShooter(model, y)
+	local shooter = Instance.new("Model")
+	shooter.Name = "Shooter"
+	local pivot = Shapes.Box(shooter, "Turret", Vector3.new(0.2, 0.2, 0.2), CFrame.new(0, y, 0), WOOD)
+	pivot.Transparency = 1
+	shooter.PrimaryPart = pivot
+	shooter.Parent = model
+	return shooter
+end
+
 local function towerArcher(model, y)
-	Shapes.Cylinder(model, "Guard", 1.1, 1.8, CFrame.new(0, y + 0.9, 0), ALLY_CLOTH, M.Fabric)
-	Shapes.Ball(model, "Guard", 0.95, CFrame.new(0, y + 2.2, 0), SKIN)
-	Shapes.Egg(model, "Guard", Vector3.new(1.15, 0.8, 1.15), CFrame.new(0, y + 2.5, 0), STEEL, M.Metal)
-	Shapes.Box(model, "Turret", Vector3.new(0.25, 0.25, 2.6), CFrame.new(0, y + 1.5, 0), DARK_WOOD, M.Wood)
+	local guard = newShooter(model, y)
+	local at = function(x, height, z)
+		return CFrame.new(x, y + height, z)
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Box(guard, "Leg", Vector3.new(0.5, 1.1, 0.55), at(side * 0.28, 0.55, 0), DARK_WOOD)
+		Shapes.Box(guard, "Sleeve", Vector3.new(0.45, 0.45, 1.1), at(side * 0.72, 2, -0.4), LEATHER)
+	end
+	Shapes.Box(guard, "Body", Vector3.new(1.1, 1.3, 0.65), at(0, 1.75, 0), LEATHER)
+	Shapes.Box(guard, "Belt", Vector3.new(1.14, 0.2, 0.69), at(0, 1.25, 0), ALLY_CLOTH)
+	Shapes.Head(guard, "Head", 0.72, at(0, 2.85, 0), SKIN)
+	Shapes.Egg(guard, "Hood", Vector3.new(1.12, 1.15, 1.1), at(0, 2.92, 0.17), HOOD_GREEN, M.Fabric)
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Box(guard, "Bow", Vector3.new(0.14, 1.25, 0.16),
+			at(-0.72, 2 + side * 0.55, -0.95) * CFrame.Angles(side * 0.35, 0, 0), WOOD, M.Wood)
+	end
+	Shapes.Cylinder(guard, "Arrow", 0.08, 1.7, at(-0.72, 2, -0.6) * CFrame.Angles(math.rad(90), 0, 0), LIGHT_WOOD, M.Wood)
 end
 
 local function flag(model, x, y, z, color)
-	Shapes.Cylinder(model, "Pole", 0.25, 4, CFrame.new(x, y + 2, z), DARK_WOOD, M.Wood)
-	Shapes.Ball(model, "PoleTip", 0.45, CFrame.new(x, y + 4.1, z), GOLD, M.Metal)
-	Shapes.Box(model, "Flag", Vector3.new(0.1, 1.4, 2.2), CFrame.new(x, y + 3.2, z + 1.2), color, M.Fabric)
+	Shapes.Cylinder(model, "Pole", 0.22, 4, CFrame.new(x, y + 2, z), DARK_WOOD, M.Wood)
+	Shapes.Ball(model, "PoleTip", 0.4, CFrame.new(x, y + 4.1, z), GOLD, M.Metal)
+	Shapes.Box(model, "Flag", Vector3.new(0.1, 1.1, 1.5), CFrame.new(x, y + 3.3, z + 0.8), color, M.Fabric)
+	-- Đuôi cờ xẻ đôi.
+	Shapes.Wedge(model, "FlagTail", Vector3.new(0.1, 0.55, 0.7), CFrame.new(x, y + 3.58, z + 1.9) * CFrame.Angles(math.pi, 0, 0), color, M.Fabric)
+	Shapes.Wedge(model, "FlagTail", Vector3.new(0.1, 0.55, 0.7), CFrame.new(x, y + 3.02, z + 1.9) * CFrame.Angles(0, math.pi, 0), color, M.Fabric)
+end
+
+-- Tường dài 1 ô gồm 4 nhánh từ tâm ra mép ô. BuildingServer chỉ giữ lại nhánh nối với ô bên cạnh.
+-- buildArm(nhánh, at): at(x, y, d) là điểm cách tâm `d` studs dọc theo nhánh.
+local function wallArms(model, buildArm)
+	for index, name in ipairs({ "ArmN", "ArmW", "ArmS", "ArmE" }) do
+		local arm = Instance.new("Model")
+		arm.Name = name
+		local turn = CFrame.Angles(0, (index - 1) * math.pi / 2, 0)
+		buildArm(arm, function(x, y, d)
+			return turn * CFrame.new(x, y, -d)
+		end)
+		arm.Parent = model
+	end
+end
+
+-- Hàng cọc nhọn, hai nẹp gỗ ngang đóng đinh sắt.
+local function palisadeArm(height)
+	return function(arm, at)
+		for index, d in ipairs({ 0.5, 1.5 }) do
+			local top = height + (index == 1 and 0.35 or 0)
+			local tone = index == 1 and WOOD or WOOD:Lerp(DARK_WOOD, 0.35)
+			Shapes.Cylinder(arm, "Log", 1.04, top, at(0, top / 2, d), tone, M.Wood)
+			Shapes.Cylinder(arm, "LogTip", 0.78, 0.45, at(0, top + 0.22, d), LIGHT_WOOD, M.Wood)
+			Shapes.Cylinder(arm, "LogTip", 0.4, 0.45, at(0, top + 0.6, d), LIGHT_WOOD, M.Wood)
+		end
+		for _, y in ipairs({ height * 0.3, height * 0.76 }) do
+			Shapes.Box(arm, "Plank", Vector3.new(1.36, 0.62, 2), at(0, y, 1), DARK_WOOD, M.Wood)
+			Shapes.Cylinder(arm, "Bolt", 0.24, 1.5, at(0, y, 1) * CFrame.Angles(0, 0, math.rad(90)), IRON, M.Metal)
+		end
+	end
 end
 
 function builders.WoodWall(model)
-	Shapes.Box(model, "Base", Vector3.new(3.9, 5.4, 3.9), CFrame.new(0, 2.7, 0), DARK_WOOD, M.Wood)
-	for ix = -1, 1 do
-		for iz = -1, 1 do
-			if ix ~= 0 or iz ~= 0 then
-				local height = 6.6 + ((ix * 2 + iz + 3) % 3) * 0.3
-				local x, z = ix * 1.33, iz * 1.33
-				Shapes.Cylinder(model, "Log", 1.34, height, CFrame.new(x, height / 2, z), WOOD, M.Wood)
-				Shapes.Egg(model, "LogTip", Vector3.new(1.34, 1.9, 1.34), CFrame.new(x, height, z), THATCH, M.Wood)
-			end
-		end
-	end
-	Shapes.Box(model, "Rope", Vector3.new(4.14, 0.35, 4.14), CFrame.new(0, 4.9, 0), DARK_WOOD, M.Fabric)
+	wallArms(model, palisadeArm(6))
 end
 
-local function merlons(model, half, y, size)
-	for _, x in ipairs({ -half, half }) do
-		for _, z in ipairs({ -half, half }) do
-			Shapes.Box(model, "Merlon", Vector3.new(size, 1.4, size), CFrame.new(x, y + 0.7, z), STONE, M.Cobblestone)
-			Shapes.Box(model, "MerlonCap", Vector3.new(size + 0.2, 0.22, size + 0.2), CFrame.new(x, y + 1.5, z), DARK_STONE, M.Slate)
-		end
-	end
-end
-
+-- Tường gạch đá thấp có lỗ châu mai hai bên.
 function builders.StoneWall(model)
-	Shapes.Box(model, "Base", Vector3.new(4, 7.2, 4), CFrame.new(0, 3.6, 0), STONE, M.Cobblestone)
-	Shapes.Box(model, "Plinth", Vector3.new(4.36, 1.1, 4.36), CFrame.new(0, 0.55, 0), DARK_STONE, M.Slate)
-	Shapes.Box(model, "Cornice", Vector3.new(4.36, 0.45, 4.36), CFrame.new(0, 7.2, 0), DARK_STONE, M.Slate)
-	merlons(model, 1.4, 7.4, 1.1)
+	Shapes.Box(model, "Core", Vector3.new(2.6, 5.4, 2.6), CFrame.new(0, 2.7, 0), STONE, M.Concrete)
+	wallArms(model, function(arm, at)
+		Shapes.Box(arm, "Body", Vector3.new(2.6, 5.4, 2), at(0, 2.7, 1), STONE, M.Concrete)
+		Shapes.Box(arm, "Plinth", Vector3.new(3, 0.8, 2), at(0, 0.4, 1), DARK_STONE, M.Concrete)
+		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.2), at(0, 1.6, 0.8), LIGHT_STONE, M.Concrete)
+		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 0.9), at(0, 2.8, 1.5), DARK_STONE, M.Concrete)
+		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.1), at(0, 4, 0.7), LIGHT_STONE, M.Concrete)
+		Shapes.Box(arm, "Ledge", Vector3.new(3, 0.4, 2), at(0, 5.3, 1), LIGHT_STONE, M.Concrete)
+		for _, x in ipairs({ -1.05, 1.05 }) do
+			Shapes.Box(arm, "Merlon", Vector3.new(0.9, 1.2, 1.2), at(x, 6.1, 1), x < 0 and STONE or LIGHT_STONE, M.Concrete)
+		end
+	end)
 end
 
 -- Cổng không va chạm vật lý để quân ta đi xuyên; địch bị chặn bởi lưới ở server
@@ -1142,75 +1344,157 @@ local function gateZone(model)
 	modifier.Parent = zone
 end
 
-function builders.WoodGate(model)
-	for _, x in ipairs({ -1.55, 1.55 }) do
-		for _, z in ipairs({ -1.3, 1.3 }) do
-			Shapes.Cylinder(model, "Post", 0.9, 8.6, CFrame.new(x, 4.3, z), WOOD, M.Wood)
-			Shapes.Egg(model, "PostTip", Vector3.new(0.9, 1.3, 0.9), CFrame.new(x, 8.6, z), THATCH, M.Wood)
-		end
+-- Cờ treo, đuôi nhọn. cframe: giữa mép trên, mặt cờ hướng ra -Z.
+local function banner(model, cframe, width, height)
+	Shapes.Box(model, "Banner", Vector3.new(width, height, 0.1), cframe * CFrame.new(0, -height / 2, 0), ALLY_CLOTH, M.Fabric)
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Wedge(model, "BannerTip", Vector3.new(0.1, width * 0.45, width / 2),
+			cframe * CFrame.new(side * width / 4, -height - width * 0.225, 0)
+				* CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.Angles(math.pi, 0, 0), ALLY_CLOTH, M.Fabric)
 	end
-	Shapes.Box(model, "Lintel", Vector3.new(4.1, 0.8, 3.6), CFrame.new(0, 7.2, 0), DARK_WOOD, M.Wood)
-	Shapes.Gable(model, "Roof", Vector3.new(4.6, 1.5, 4.6), CFrame.new(0, 8.8, 0), THATCH, M.Fabric)
-	Shapes.Box(model, "Door", Vector3.new(2.3, 6.6, 0.5), CFrame.new(0, 3.4, 0), WOOD, M.WoodPlanks)
-	Shapes.Box(model, "Banner", Vector3.new(1.3, 1.8, 0.1), CFrame.new(0, 6.6, -1.95), ALLY_CLOTH, M.Fabric)
+	Shapes.Cylinder(model, "BannerRod", 0.2, width + 0.4, cframe * CFrame.Angles(0, 0, math.rad(90)), DARK_WOOD, M.Wood)
+end
+
+function builders.WoodGate(model)
+	for _, x in ipairs({ -1.6, 1.6 }) do
+		Shapes.Box(model, "Post", Vector3.new(0.85, 8.6, 0.95), CFrame.new(x, 4.3, 0), WOOD, M.Wood)
+		Shapes.Pyramid(model, "PostTip", 0.95, 1, CFrame.new(x, 8.6, 0), LIGHT_WOOD, M.Wood)
+		Shapes.Box(model, "PostBand", Vector3.new(0.95, 0.3, 1.05), CFrame.new(x, 5.6, 0), IRON, M.Metal)
+	end
+	Shapes.Box(model, "Lintel", Vector3.new(4.2, 0.8, 1.2), CFrame.new(0, 7.5, 0), DARK_WOOD, M.Wood)
+	Shapes.Box(model, "Door", Vector3.new(2.4, 6.8, 0.5), CFrame.new(0, 3.5, 0), WOOD, M.WoodPlanks)
+	for _, z in ipairs({ -0.7, 0.7 }) do
+		banner(model, CFrame.new(0, 7.8, z), 1.4, 1.6)
+	end
 	gateZone(model)
 end
 
 function builders.StoneGate(model)
 	for _, x in ipairs({ -1.6, 1.6 }) do
-		Shapes.Box(model, "Pillar", Vector3.new(0.9, 8, 4), CFrame.new(x, 4, 0), STONE, M.Cobblestone)
-		Shapes.Cylinder(model, "Column", 1.1, 9, CFrame.new(x, 4.5, -1.9), DARK_STONE, M.Slate)
-		Shapes.Cylinder(model, "Column", 1.1, 9, CFrame.new(x, 4.5, 1.9), DARK_STONE, M.Slate)
+		Shapes.Box(model, "Pillar", Vector3.new(0.9, 8, 3.2), CFrame.new(x, 4, 0), STONE, M.Concrete)
+		Shapes.Box(model, "PillarFoot", Vector3.new(1, 1, 3.6), CFrame.new(x, 0.5, 0), DARK_STONE, M.Concrete)
+		for index, y in ipairs({ 2.2, 4.2, 6.2 }) do
+			Shapes.Box(model, "Brick", Vector3.new(0.98, 1, index % 2 == 0 and 3.3 or 2.2), CFrame.new(x, y, 0),
+				index % 2 == 0 and LIGHT_STONE or DARK_STONE, M.Concrete)
+		end
 	end
-	Shapes.Box(model, "Arch", Vector3.new(4.2, 1.6, 4.2), CFrame.new(0, 8.2, 0), STONE, M.Cobblestone)
-	Shapes.Box(model, "Cornice", Vector3.new(4.5, 0.4, 4.5), CFrame.new(0, 9.1, 0), DARK_STONE, M.Slate)
-	merlons(model, 1.5, 9.3, 1.1)
+	Shapes.Box(model, "Arch", Vector3.new(4.1, 1.5, 3.3), CFrame.new(0, 8.1, 0), STONE, M.Concrete)
+	Shapes.Box(model, "Cornice", Vector3.new(4.2, 0.4, 3.7), CFrame.new(0, 8.9, 0), LIGHT_STONE, M.Concrete)
+	for _, x in ipairs({ -1.4, 0, 1.4 }) do
+		for _, z in ipairs({ -1.3, 1.3 }) do
+			Shapes.Box(model, "Merlon", Vector3.new(0.85, 1.1, 0.8), CFrame.new(x, 9.6, z), STONE, M.Concrete)
+		end
+	end
 	Shapes.Box(model, "Door", Vector3.new(2.4, 7.2, 0.4), CFrame.new(0, 3.7, 0), IRON, M.DiamondPlate)
-	for _, z in ipairs({ -2.2, 2.2 }) do
-		Shapes.Box(model, "Banner", Vector3.new(1.3, 2.4, 0.1), CFrame.new(0, 7.6, z), ALLY_CLOTH, M.Fabric)
+	for _, z in ipairs({ -1.75, 1.75 }) do
+		banner(model, CFrame.new(0, 8.6, z), 1.4, 2)
 	end
 	gateZone(model)
 end
 
+-- Chòi canh hở bốn chân, giằng chéo, cờ xanh treo trước. Dưới chân có hàng cọc nối với tường hai bên.
 function builders.WoodTower(model)
-	for _, x in ipairs({ -1.5, 1.5 }) do
-		for _, z in ipairs({ -1.5, 1.5 }) do
-			Shapes.Cylinder(model, "Leg", 0.75, 14, CFrame.new(x, 7, z), WOOD, M.Wood)
+	for _, x in ipairs({ -1.55, 1.55 }) do
+		for _, z in ipairs({ -1.55, 1.55 }) do
+			Shapes.Box(model, "Leg", Vector3.new(0.75, 9, 0.75), CFrame.new(x, 4.5, z), WOOD, M.Wood)
+			Shapes.Box(model, "Boot", Vector3.new(1, 1, 1), CFrame.new(x, 0.5, z), DARK_WOOD, M.Wood)
+			Shapes.Box(model, "RailPost", Vector3.new(0.55, 2.2, 0.55), CFrame.new(x * 1.2, 10.1, z * 1.2), WOOD, M.Wood)
 		end
 	end
-	for index, y in ipairs({ 2.4, 5.8 }) do
-		local angle = math.rad(index % 2 == 0 and 45 or -45)
-		for _, side in ipairs({ -1.5, 1.5 }) do
-			Shapes.Cylinder(model, "Brace", 0.35, 4.2, CFrame.new(0, y, side) * CFrame.Angles(0, 0, angle), DARK_WOOD, M.Wood)
-			Shapes.Cylinder(model, "Brace", 0.35, 4.2, CFrame.new(side, y, 0) * CFrame.Angles(angle, 0, 0), DARK_WOOD, M.Wood)
+	for index = 0, 3 do
+		local turn = CFrame.Angles(0, index * math.pi / 2, 0)
+		for _, lean in ipairs({ -1, 1 }) do
+			Shapes.Box(model, "Brace", Vector3.new(0.35, 4, 0.25), turn * CFrame.new(0, 6.9, -1.6 - lean * 0.06) * CFrame.Angles(0, 0, lean * 0.8), DARK_WOOD, M.Wood)
+		end
+		Shapes.Box(model, "Beam", Vector3.new(4.2, 0.45, 0.45), turn * CFrame.new(0, 8.5, -1.75), DARK_WOOD, M.Wood)
+		Shapes.Box(model, "Rail", Vector3.new(4, 0.3, 0.3), turn * CFrame.new(0, 10.9, -1.86), WOOD, M.Wood)
+		Shapes.Box(model, "Rail", Vector3.new(4, 0.3, 0.3), turn * CFrame.new(0, 10, -1.86), WOOD, M.Wood)
+	end
+	Shapes.Box(model, "Platform", Vector3.new(4.4, 0.4, 4.4), CFrame.new(0, 8.9, 0), WOOD:Lerp(LIGHT_WOOD, 0.3), M.WoodPlanks)
+	for _, side in ipairs({ 0, math.pi }) do
+		banner(model, CFrame.Angles(0, side, 0) * CFrame.new(0, 9.1, -2.15), 1.4, 2.1)
+	end
+	towerArcher(model, 9.1)
+	wallArms(model, palisadeArm(5.2))
+end
+
+-- Phần thân tháp đá vuông: gạch góc so le, khe bắn tên, gờ và lỗ châu mai trên đỉnh.
+local function stoneKeep(model, side, height)
+	local half = side / 2
+	Shapes.Box(model, "Body", Vector3.new(side, height, side), CFrame.new(0, height / 2, 0), STONE, M.Concrete)
+	Shapes.Box(model, "Foot", Vector3.new(side + 0.5, 0.9, side + 0.5), CFrame.new(0, 0.45, 0), DARK_STONE, M.Concrete)
+	local rows = math.floor((height - 1.2) / 1.5)
+	for row = 1, rows do
+		local long = row % 2 == 0
+		for _, x in ipairs({ -1, 1 }) do
+			for _, z in ipairs({ -1, 1 }) do
+				Shapes.Box(model, "Quoin", Vector3.new(long and 1.3 or 0.8, 0.95, long and 0.8 or 1.3),
+					CFrame.new(x * (half - (long and 0.57 or 0.32)), 0.5 + row * 1.5, z * (half - (long and 0.32 or 0.57))),
+					(row + x) % 3 == 0 and DARK_STONE or LIGHT_STONE, M.Concrete)
+			end
 		end
 	end
-	Shapes.Box(model, "Platform", Vector3.new(4.6, 0.5, 4.6), CFrame.new(0, 9.2, 0), DARK_WOOD, M.WoodPlanks)
-	for _, side in ipairs({ -2.1, 2.1 }) do
-		Shapes.Box(model, "Rail", Vector3.new(4.4, 1.1, 0.25), CFrame.new(0, 10, side), WOOD, M.WoodPlanks)
-		Shapes.Box(model, "Rail", Vector3.new(0.25, 1.1, 4.4), CFrame.new(side, 10, 0), WOOD, M.WoodPlanks)
+	local top = side + 0.9
+	Shapes.Box(model, "Corbel", Vector3.new(side + 0.45, 0.5, side + 0.45), CFrame.new(0, height - 0.1, 0), DARK_STONE, M.Concrete)
+	Shapes.Box(model, "Deck", Vector3.new(top, 0.6, top), CFrame.new(0, height + 0.4, 0), STONE, M.Concrete)
+	for index = 0, 3 do
+		local turn = CFrame.Angles(0, index * math.pi / 2, 0)
+		Shapes.Box(model, "Parapet", Vector3.new(top, 0.6, 0.6), turn * CFrame.new(0, height + 0.9, -top / 2 + 0.3), STONE, M.Concrete)
+		local count = math.floor(top / 1.6)
+		for slot = 0, count - 1 do
+			Shapes.Box(model, "Merlon", Vector3.new(0.9, 0.9, 0.7),
+				turn * CFrame.new(-top / 2 + 0.45 + slot * (top - 0.9) / math.max(count - 1, 1) * 0.999, height + 1.6, -top / 2 + 0.33),
+				(slot + index) % 2 == 0 and LIGHT_STONE or STONE, M.Concrete)
+		end
 	end
-	towerArcher(model, 9.4)
-	Shapes.Gable(model, "Roof", Vector3.new(5.2, 2.4, 5.4), CFrame.new(0, 13.6, 0), THATCH, M.Fabric)
 end
 
 function builders.StoneTower(model)
-	Shapes.Cylinder(model, "Foot", 4.7, 1.6, CFrame.new(0, 0.8, 0), DARK_STONE, M.Slate)
-	Shapes.Cylinder(model, "Body", 4, 10.5, CFrame.new(0, 5.25, 0), STONE, M.Cobblestone)
-	Shapes.Cylinder(model, "Belt", 4.2, 0.4, CFrame.new(0, 5.6, 0), DARK_STONE, M.Slate)
+	stoneKeep(model, 3.5, 10)
 	for index = 0, 3 do
 		local turn = CFrame.Angles(0, index * math.pi / 2, 0)
-		Shapes.Box(model, "Slit", Vector3.new(0.35, 1.6, 0.3), turn * CFrame.new(0, 7.6, -1.95), Color3.fromRGB(40, 36, 34))
-		Shapes.Cylinder(model, "Post", 0.35, 4.4, turn * CFrame.new(1.45, 13.2, 1.45), DARK_WOOD, M.Wood)
+		Shapes.Box(model, "SlitFrame", Vector3.new(0.8, 2, 0.2), turn * CFrame.new(0, 6.6, -1.76), LIGHT_STONE, M.Concrete)
+		Shapes.Box(model, "Slit", Vector3.new(0.34, 1.5, 0.28), turn * CFrame.new(0, 6.6, -1.76), Color3.fromRGB(38, 36, 40))
+		Shapes.Box(model, "Post", Vector3.new(0.36, 3.6, 0.36), turn * CFrame.new(1.45, 12.4, 1.45), DARK_WOOD, M.Wood)
+		Shapes.Box(model, "RoofBeam", Vector3.new(3.6, 0.35, 0.35), turn * CFrame.new(0, 14.1, -1.5), DARK_WOOD, M.Wood)
 	end
-	Shapes.Cylinder(model, "Crown", 5, 1, CFrame.new(0, 10.6, 0), DARK_STONE, M.Slate)
-	for index = 0, 7 do
-		Shapes.Box(model, "Merlon", Vector3.new(1, 1.1, 0.5),
-			CFrame.Angles(0, index * math.pi / 4, 0) * CFrame.new(0, 11.6, -2.2), STONE, M.Cobblestone)
+	towerArcher(model, 10.7)
+	Shapes.Box(model, "Eave", Vector3.new(4.9, 0.3, 4.9), CFrame.new(0, 14.4, 0), ROOF_BLUE:Lerp(Color3.new(0, 0, 0), 0.2), M.SmoothPlastic)
+	Shapes.Pyramid(model, "Roof", 4.7, 4.4, CFrame.new(0, 14.5, 0), ROOF_BLUE, M.SmoothPlastic)
+	flag(model, 0, 18.6, 0, ROOF_BLUE)
+end
+
+-- Bệ đá với máy bắn đá xoay được. Client quật phần "Arm" quanh trục khi bắn.
+function builders.CatapultTower(model)
+	stoneKeep(model, 6.6, 5)
+	trim(Shapes.Box(model, "Ring", Vector3.new(6.8, 0.35, 6.8), CFrame.new(0, 3.4, 0), DARK_WOOD, M.Wood))
+	for index = 0, 3 do
+		banner(model, CFrame.Angles(0, index * math.pi / 2, 0) * CFrame.new(0, 4.4, -3.45), 1.6, 1.6)
 	end
-	towerArcher(model, 11)
-	Shapes.Cone(model, "Roof", 5.6, 4.6, CFrame.new(0, 15.2, 0), ROOF_BLUE, M.Slate, 9)
-	Shapes.Ball(model, "Finial", 0.6, CFrame.new(0, 20, 0), GOLD, M.Metal)
+	local y = 5.7
+	local machine = newShooter(model, y)
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Box(machine, "Beam", Vector3.new(0.5, 0.6, 5.6), CFrame.new(side * 1.2, y + 0.4, 0), WOOD, M.Wood)
+		Shapes.Box(machine, "Upright", Vector3.new(0.45, 3.2, 0.5), CFrame.new(side * 1.2, y + 2, -0.9), WOOD, M.Wood)
+		Shapes.Box(machine, "Strut", Vector3.new(0.35, 3.1, 0.35), CFrame.new(side * 1.2, y + 1.7, 0.2) * CFrame.Angles(-0.65, 0, 0), DARK_WOOD, M.Wood)
+		trim(Shapes.Box(machine, "Plate", Vector3.new(0.55, 0.5, 0.6), CFrame.new(side * 1.2, y + 3.3, -0.9), DARK_WOOD, M.Metal))
+	end
+	for _, z in ipairs({ -2.5, 2.5 }) do
+		Shapes.Box(machine, "Cross", Vector3.new(2.8, 0.5, 0.5), CFrame.new(0, y + 0.45, z), DARK_WOOD, M.Wood)
+	end
+	Shapes.Box(machine, "Stop", Vector3.new(2.8, 0.55, 0.5), CFrame.new(0, y + 3.4, -0.9), DARK_WOOD, M.Wood)
+	Shapes.Cylinder(machine, "Rope", 0.8, 1.7, CFrame.new(0, y + 0.9, -0.6) * CFrame.Angles(0, 0, math.rad(90)), LIGHT_WOOD, M.Fabric)
+	local arm = Instance.new("Model")
+	arm.Name = "Arm"
+	local axle = Shapes.Cylinder(arm, "Axle", 0.4, 2.6, CFrame.new(0, y + 0.9, -0.6) * CFrame.Angles(0, 0, math.rad(90)), IRON, M.Metal)
+	arm.PrimaryPart = axle
+	Shapes.Box(arm, "Lever", Vector3.new(0.42, 0.42, 3.6), CFrame.new(0, y + 1.1, 1.1), WOOD, M.Wood)
+	Shapes.Cylinder(arm, "Bowl", 1.5, 0.4, CFrame.new(0, y + 1.3, 3), DARK_WOOD, M.Wood)
+	Shapes.Ball(arm, "Ammo", 1.15, CFrame.new(0, y + 1.8, 3), DARK_STONE, M.Slate)
+	arm.Parent = machine
+	for _, spot in ipairs({ { -2.3, -2.2 }, { -2.4, 1.2 }, { 2.4, 2.1 } }) do
+		Shapes.Ball(model, "Pile", 1, CFrame.new(spot[1], y + 0.5, spot[2]), DARK_STONE, M.Slate)
+	end
 end
 
 -- Nhà khung gỗ trát vữa: thân, cột góc, dầm ngang.
@@ -1291,16 +1575,22 @@ end
 
 ---------------------------------------------------------------- Lính
 
+-- cloth: màu đội; hood: mũ trùm của cung thủ.
 local PALETTES = {
 	Ally = {
-		cloth = ALLY_CLOTH, accent = Color3.fromRGB(236, 230, 214), leather = Color3.fromRGB(110, 78, 52),
-		metal = STEEL, trim = GOLD, horse = Color3.fromRGB(206, 190, 168),
+		cloth = ALLY_CLOTH, accent = Color3.fromRGB(236, 230, 214), leather = LEATHER,
+		metal = STEEL, trim = GOLD, horse = Color3.fromRGB(134, 84, 52), hood = HOOD_GREEN, skin = SKIN,
+		shirt = Color3.fromRGB(196, 168, 124), vest = Color3.fromRGB(112, 74, 46),
 	},
 	Enemy = {
-		cloth = Color3.fromRGB(150, 38, 36), accent = Color3.fromRGB(52, 46, 48), leather = Color3.fromRGB(70, 52, 42),
-		metal = IRON, trim = Color3.fromRGB(206, 120, 48), horse = Color3.fromRGB(66, 50, 44),
+		cloth = Color3.fromRGB(186, 40, 38), accent = Color3.fromRGB(52, 46, 48), leather = Color3.fromRGB(78, 56, 46),
+		metal = Color3.fromRGB(96, 98, 106), trim = Color3.fromRGB(222, 128, 50), horse = Color3.fromRGB(62, 48, 44),
+		hood = Color3.fromRGB(132, 30, 32), skin = Color3.fromRGB(222, 178, 140),
+		shirt = Color3.fromRGB(150, 120, 96), vest = Color3.fromRGB(70, 48, 40),
 	},
 }
+local DARK = Color3.fromRGB(30, 28, 32)
+local GIANT_SKIN = Color3.fromRGB(150, 168, 118)
 
 -- Nối part1 vào part0 tại điểm xoay `pivot` (tọa độ thế giới khi dựng prefab).
 local function joint(part0, part1, name, pivot)
@@ -1342,6 +1632,12 @@ local function bodyKit(model, base, s)
 	function kit.box(name, x, y, z, cframe, color, material)
 		return Shapes.Box(model, name, Vector3.new(x, y, z) * s, cframe, color, material)
 	end
+	function kit.wedge(name, x, y, z, cframe, color, material)
+		return Shapes.Wedge(model, name, Vector3.new(x, y, z) * s, cframe, color, material)
+	end
+	function kit.head(height, cframe, color, faceless)
+		return Shapes.Head(model, "Head", height * s, cframe, color, faceless)
+	end
 	return kit
 end
 
@@ -1349,125 +1645,290 @@ local FORWARD = CFrame.Angles(math.rad(90), 0, 0) -- đặt trụ đứng nằm 
 
 local heads = {}
 
+-- Nông dân: mũ rơm rộng vành.
 function heads.StrawHat(k, head)
-	attach(head, k.cyl("HatBrim", 2, 0.16, k.at(0, 4.72, 0), THATCH, M.Fabric))
-	attach(head, k.egg("HatTop", 1.15, 0.9, 1.15, k.at(0, 4.8, 0), THATCH, M.Fabric))
+	attach(head, k.cyl("HatBrim", 2.3, 0.14, k.at(0, 4.86, 0), THATCH, M.Fabric))
+	attach(head, k.cyl("HatBand", 1.36, 0.22, k.at(0, 5, 0), DARK_WOOD, M.Fabric))
+	attach(head, k.egg("HatTop", 1.36, 1, 1.36, k.at(0, 5.08, 0), THATCH, M.Fabric))
 end
 
+-- Lính giáo: mũ sắt vành tròn, đai màu đội.
 function heads.Kettle(k, head, p)
-	attach(head, k.cyl("HelmetBrim", 1.7, 0.14, k.at(0, 4.62, 0), p.metal, M.Metal))
-	attach(head, k.egg("Helmet", 1.24, 1.1, 1.24, k.at(0, 4.68, 0), p.metal, M.Metal))
+	attach(head, k.cyl("HelmetBrim", 1.95, 0.14, k.at(0, 4.82, 0), p.metal, M.Metal))
+	attach(head, k.cyl("HelmetBand", 1.46, 0.26, k.at(0, 4.96, 0), p.cloth, M.Fabric))
+	attach(head, k.egg("Helmet", 1.42, 1.1, 1.42, k.at(0, 5.06, 0), p.metal, M.Metal))
+	attach(head, k.ball("HelmetKnob", 0.24, k.at(0, 5.62, 0), p.metal, M.Metal))
 end
 
-function heads.Nasal(k, head, p)
-	attach(head, k.egg("Helmet", 1.28, 1.2, 1.28, k.at(0, 4.62, 0.04), p.metal, M.Metal))
-	attach(head, k.box("NoseGuard", 0.16, 0.6, 0.12, k.at(0, 4.4, -0.62), p.metal, M.Metal))
+-- Hiệp sĩ: mũ trụ kín mặt, khe nhìn và chùm lông.
+function heads.Visor(k, head, p, elite)
+	attach(head, k.cyl("Helmet", 1.42, 1.2, k.at(0, 4.5, 0), p.metal, M.Metal))
+	attach(head, k.egg("HelmetTop", 1.42, 0.95, 1.42, k.at(0, 5.1, 0), p.metal, M.Metal))
+	attach(head, k.box("Visor", 1.02, 0.2, 0.2, k.at(0, 4.72, -0.66), DARK))
+	for x = -1, 1 do
+		attach(head, k.box("Breath", 0.1, 0.42, 0.14, k.at(x * 0.26, 4.28, -0.68), DARK))
+	end
+	attach(head, k.cyl("HelmetBand", 1.5, 0.14, k.at(0, 4.96, 0), elite and p.trim or p.metal, M.Metal))
+	local plume = elite and p.trim or p.cloth
+	attach(head, k.egg("Plume", 0.36, 0.8, 0.9, k.at(0, 5.75, 0.05), plume, M.Fabric))
+	attach(head, k.egg("Plume", 0.34, 0.95, 0.7, k.at(0, 5.5, 0.55), plume, M.Fabric))
 end
 
-function heads.Hood(k, head, p)
-	attach(head, k.egg("Hood", 1.36, 1.42, 1.36, k.at(0, 4.5, 0.2), p.cloth, M.Fabric))
+-- Cung thủ: mũ trùm và khăn choàng vai.
+function heads.Hood(k, head, p, elite)
+	attach(head, k.egg("Hood", 1.6, 1.62, 1.55, k.at(0, 4.55, 0.24), p.hood, M.Fabric))
+	attach(head, k.egg("HoodTip", 0.7, 0.6, 0.9, k.at(0, 4.95, 0.75), p.hood, M.Fabric))
+	attach(head, k.egg("Cowl", 2, 0.75, 1.5, k.at(0, 3.82, 0.05), p.hood, M.Fabric))
+	if elite then
+		attach(head, k.egg("Feather", 0.14, 1.1, 0.4, k.at(0.7, 5.1, 0.3) * CFrame.Angles(0.5, 0, 0), p.trim, M.Fabric))
+	end
 end
 
 function heads.Crown(k, head, p)
-	attach(head, k.egg("Hair", 1.2, 1.1, 1.2, k.at(0, 4.5, 0.12), Color3.fromRGB(96, 62, 38)))
-	attach(head, k.cyl("Crown", 1.2, 0.4, k.at(0, 4.9, 0), p.trim, M.Metal))
+	attach(head, k.egg("Hair", 1.42, 1.1, 1.36, k.at(0, 4.72, 0.16), Color3.fromRGB(96, 62, 38)))
+	attach(head, k.cyl("Crown", 1.46, 0.36, k.at(0, 5, 0), p.trim, M.Metal))
 	for index = 0, 4 do
 		local turn = CFrame.Angles(0, index * math.pi * 2 / 5, 0)
-		attach(head, k.ball("CrownJewel", 0.26, k.at(0, 5.16, 0) * turn * CFrame.new(0, 0, -0.5), p.trim, M.Metal))
+		attach(head, k.ball("CrownJewel", 0.3, k.at(0, 5.28, 0) * turn * CFrame.new(0, 0, -0.75), p.trim, M.Metal))
 	end
+end
+
+-- Khổng lồ: mặt dữ, mắt đỏ, nanh và sừng.
+function heads.Horns(k, head, p)
+	attach(head, k.cyl("Cap", 1.36, 0.4, k.at(0, 5, 0), p.metal, M.Metal))
+	attach(head, k.egg("CapTop", 1.36, 0.7, 1.36, k.at(0, 5.15, 0), p.metal, M.Metal))
+	attach(head, k.box("Jaw", 0.9, 0.34, 0.3, k.at(0, 4.08, -0.58), GIANT_SKIN))
+	attach(head, k.egg("Nose", 0.3, 0.3, 0.36, k.at(0, 4.44, -0.68), GIANT_SKIN))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(head, k.ball("Eye", 0.2, k.at(side * 0.27, 4.62, -0.58), Color3.fromRGB(255, 70, 40), M.Neon))
+		attach(head, k.box("Brow", 0.44, 0.14, 0.2, k.at(side * 0.27, 4.78, -0.62) * CFrame.Angles(0, 0, side * 0.4), DARK))
+		attach(head, k.box("Tusk", 0.12, 0.34, 0.12, k.at(side * 0.3, 4.32, -0.74), Color3.fromRGB(240, 232, 210)))
+		attach(head, k.cyl("Horn", 0.36, 0.8, k.at(side * 0.95, 5.15, 0) * CFrame.Angles(0, 0, -side * 1.1), Color3.fromRGB(226, 212, 180)))
+		attach(head, k.cyl("HornTip", 0.22, 0.7, k.at(side * 1.36, 5.6, 0) * CFrame.Angles(0, 0, -side * 0.25), Color3.fromRGB(226, 212, 180)))
+	end
+end
+
+-- Trang phục: màu tay áo, màu chân và các chi tiết trên thân.
+local outfits = {}
+
+function outfits.peasant(k, torso, p)
+	attach(torso, k.box("Sash", 0.5, 2.15, 1.06, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, 0.68), p.cloth, M.Fabric))
+	attach(torso, k.box("Belt", 1.72, 0.34, 1.02, k.at(0, 2.12, 0), p.cloth, M.Fabric))
+	attach(torso, k.box("SashEnd", 0.36, 0.8, 0.12, k.at(-0.5, 1.7, -0.5), p.cloth, M.Fabric))
+	return { color = p.vest, sleeve = p.shirt, leg = p.vest, boot = DARK_WOOD }
+end
+
+function outfits.soldier(k, torso, p, elite)
+	attach(torso, k.box("Breastplate", 1.74, 1.4, 1.08, k.at(0, 3.14, 0), p.metal, M.Metal))
+	attach(torso, k.box("Ridge", 0.16, 1.2, 0.1, k.at(0, 3.1, -0.57), elite and p.trim or p.metal, M.Metal))
+	attach(torso, k.box("Belt", 1.76, 0.22, 1.1, k.at(0, 2.36, 0), p.leather))
+	attach(torso, k.box("Skirt", 1.74, 0.62, 1.06, k.at(0, 1.96, 0), p.cloth, M.Fabric))
+	return { color = p.cloth, sleeve = p.cloth, leg = p.metal, boot = p.metal, metalLegs = true, shoulder = elite and p.trim }
+end
+
+function outfits.knight(k, torso, p, elite)
+	attach(torso, k.box("Breastplate", 1.76, 1.4, 1.1, k.at(0, 3.14, 0), p.metal, M.Metal))
+	attach(torso, k.box("Tabard", 0.5, 1.9, 1.16, k.at(0, 2.75, 0), p.cloth, M.Fabric))
+	attach(torso, k.box("Belt", 1.8, 0.24, 1.14, k.at(0, 2.34, 0), elite and p.trim or p.leather, elite and M.Metal or M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Tasset", 0.78, 0.6, 1.1, k.at(side * 0.46, 1.94, 0), p.metal, M.Metal))
+	end
+	return { color = p.metal, sleeve = p.metal, leg = p.metal, boot = p.metal, metalLegs = true, shoulder = elite and p.trim or p.metal, gloves = p.metal }
+end
+
+function outfits.ranger(k, torso, p, elite)
+	attach(torso, k.box("Strap", 0.26, 2.2, 1.04, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, -0.68), DARK_WOOD))
+	attach(torso, k.box("Belt", 1.72, 0.26, 1.02, k.at(0, 2.3, 0), DARK_WOOD))
+	attach(torso, k.box("Buckle", 0.34, 0.3, 0.1, k.at(0, 2.3, -0.54), p.trim, M.Metal))
+	attach(torso, k.box("Skirt", 1.7, 0.4, 1, k.at(0, 1.98, 0), p.cloth, M.Fabric))
+	attach(torso, k.cyl("Quiver", 0.56, 1.6, k.at(0.35, 3.3, 0.78) * CFrame.Angles(0, 0, -0.35), DARK_WOOD))
+	for x = -1, 1 do
+		attach(torso, k.box("Fletching", 0.12, 0.5, 0.2, k.at(0.66 + x * 0.14, 4.25, 0.78), x == 0 and p.accent or p.cloth))
+	end
+	return { color = p.leather, sleeve = p.leather, leg = p.vest, boot = DARK_WOOD, shoulder = elite and p.trim }
+end
+
+function outfits.giant(k, torso, p)
+	attach(torso, k.egg("Belly", 2.1, 2, 1.7, k.at(0, 2.7, -0.2), GIANT_SKIN))
+	attach(torso, k.box("Strap", 0.3, 2.3, 1.3, k.at(0, 3, 0) * CFrame.Angles(0, 0, 0.7), p.leather))
+	attach(torso, k.box("Belt", 1.9, 0.34, 1.5, k.at(0, 2.05, -0.05), p.leather))
+	attach(torso, k.ball("Skull", 0.5, k.at(0, 2.1, -0.95), Color3.fromRGB(236, 228, 206)))
+	attach(torso, k.box("Loincloth", 1.8, 0.8, 1.2, k.at(0, 1.7, 0), p.cloth, M.Fabric))
+	attach(torso, k.egg("Pauldron", 1.2, 0.9, 1.3, k.at(1.25, 3.85, 0), p.metal, M.Metal))
+	for index = -1, 1 do
+		attach(torso, k.cyl("Spike", 0.2, 0.6, k.at(1.25 + index * 0.35, 4.4, 0) * CFrame.Angles(0, 0, -index * 0.4), p.trim, M.Metal))
+	end
+	return { color = GIANT_SKIN, sleeve = GIANT_SKIN, leg = GIANT_SKIN, boot = p.leather, gloves = GIANT_SKIN }
 end
 
 local weapons = {}
+local HAND = 1.22 -- khoảng cách từ tâm người tới bàn tay
 
--- hand: tay phải, off: tay trái. Vũ khí hướng về phía trước (-Z).
+-- Mọi vũ khí dựng thẳng đứng, gắn vào chuôi "Grip" xoay quanh bàn tay (khớp WeaponJoint do client điều khiển).
+-- "TrailBase" và "TrailTip" đánh dấu hai đầu vệt sáng khi vung.
+local function marker(k, grip, name, cframe)
+	local part = attach(grip, k.box(name, 0.1, 0.1, 0.1, cframe, STEEL))
+	part.Transparency = 1
+	part.CastShadow = false
+end
+
+local function newGrip(k, hand, x, length, color)
+	return attach(hand, k.cyl("Grip", 0.2, length, k.at(x, 2.2, -0.4), color, M.Wood), "WeaponJoint", k.at(x, 2.2, -0.4))
+end
+
 function weapons.Sword(k, hand, _, p, elite)
-	attach(hand, k.box("Blade", 0.14, 0.34, elite and 2.9 or 2.4, k.at(1.05, 2.05, elite and -1.75 or -1.5), STEEL, M.Metal))
-	attach(hand, k.box("Guard", 0.75, 0.2, 0.16, k.at(1.05, 2.05, -0.32), p.trim, M.Metal))
+	local long = elite and 3.3 or 2.8
+	local grip = newGrip(k, hand, HAND, 0.7, DARK_WOOD)
+	attach(grip, k.box("Guard", 0.95, 0.18, 0.26, k.at(HAND, 2.6, -0.4), elite and p.trim or p.metal, M.Metal))
+	attach(grip, k.ball("Pommel", 0.3, k.at(HAND, 1.8, -0.4), elite and p.trim or p.metal, M.Metal))
+	attach(grip, k.box("Blade", 0.34, long, 0.12, k.at(HAND, 2.65 + long / 2, -0.4), STEEL, M.Metal))
+	attach(grip, k.box("BladeTip", 0.24, 0.24, 0.11, k.at(HAND, 2.65 + long, -0.4) * CFrame.Angles(0, 0, math.rad(45)), STEEL, M.Metal))
+	marker(k, grip, "TrailBase", k.at(HAND, 3.2, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, 2.7 + long, -0.4))
+end
+
+local function shaft(k, hand, length, color)
+	local grip = newGrip(k, hand, HAND, 1, color)
+	attach(grip, k.cyl("Shaft", 0.18, length, k.at(HAND, 0.15 + length / 2, -0.4), color, M.Wood))
+	return grip
+end
+
+local function spearHead(k, grip, y, p, elite)
+	attach(grip, k.cyl("Collar", 0.28, 0.3, k.at(HAND, y, -0.4), elite and p.trim or p.metal, M.Metal))
+	attach(grip, k.egg("SpearTip", 0.5, 1.4, 0.16, k.at(HAND, y + 0.65, -0.4), STEEL, M.Metal))
+	marker(k, grip, "TrailBase", k.at(HAND, y - 0.6, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, y + 1.3, -0.4))
 end
 
 function weapons.Spear(k, hand, _, p, elite)
-	attach(hand, k.cyl("Shaft", 0.18, 5.6, k.at(1.05, 2.05, -1) * FORWARD, DARK_WOOD, M.Wood))
-	attach(hand, k.egg("SpearTip", 0.3, 0.16, 1.2, k.at(1.05, 2.05, -4.2), STEEL, M.Metal))
+	local grip = shaft(k, hand, 5.9, DARK_WOOD)
+	spearHead(k, grip, 6.1, p, elite)
 	if elite then
-		attach(hand, k.box("HalberdBlade", 0.1, 1.1, 0.7, k.at(1.05, 2.3, -3.3), STEEL, M.Metal))
-		attach(hand, k.box("Pennon", 0.06, 0.6, 1, k.at(1.05, 1.75, -2.2), p.cloth, M.Fabric))
+		attach(grip, k.box("HalberdBlade", 0.95, 0.95, 0.1, k.at(HAND - 0.5, 5.9, -0.4) * CFrame.Angles(0, 0, math.rad(45)), STEEL, M.Metal))
+		attach(grip, k.box("HalberdHook", 0.5, 0.2, 0.1, k.at(HAND + 0.35, 5.9, -0.4), STEEL, M.Metal))
 	end
 end
 
-function weapons.Pitchfork(k, hand, _, _, elite)
-	attach(hand, k.cyl("Shaft", 0.18, 4.4, k.at(1.05, 2.05, -0.8) * FORWARD, WOOD, M.Wood))
-	if elite then
-		attach(hand, k.box("AxeHead", 0.14, 1.1, 0.7, k.at(1.05, 2.3, -2.7), STEEL, M.Metal))
-		return
-	end
-	attach(hand, k.box("ForkBar", 0.9, 0.12, 0.12, k.at(1.05, 2.05, -3), IRON, M.Metal))
-	for x = -1, 1 do
-		attach(hand, k.cyl("Tine", 0.1, 0.9, k.at(1.05 + x * 0.4, 2.05, -3.4) * FORWARD, IRON, M.Metal))
-	end
+-- Thương kỵ binh có cờ đuôi nheo.
+function weapons.Lance(k, hand, _, p, elite)
+	local grip = shaft(k, hand, 6.6, DARK_WOOD)
+	spearHead(k, grip, 6.8, p, elite)
+	attach(grip, k.box("Pennon", 0.08, 0.95, 1.5, k.at(HAND, 5.9, 0.45), p.cloth, M.Fabric))
+	attach(grip, k.wedge("PennonTail", 0.08, 0.95, 0.9, k.at(HAND, 5.9, 1.65) * CFrame.Angles(0, math.pi, 0), p.cloth, M.Fabric))
 end
 
--- Cung cầm tay trái, nằm ngang khi nghỉ và dựng đứng khi client nâng tay lên bắn.
+function weapons.Pitchfork(k, hand, _, p, elite)
+	local grip = shaft(k, hand, 4.9, WOOD)
+	if elite then
+		attach(grip, k.box("AxeHead", 1, 0.9, 0.14, k.at(HAND - 0.45, 4.7, -0.4), STEEL, M.Metal))
+	else
+		attach(grip, k.box("ForkBar", 1.05, 0.14, 0.14, k.at(HAND, 5.05, -0.4), p.metal, M.Metal))
+		for x = -1, 1 do
+			attach(grip, k.box("Tine", 0.12, 1, 0.12, k.at(HAND + x * 0.46, 5.5, -0.4), p.metal, M.Metal))
+		end
+	end
+	marker(k, grip, "TrailBase", k.at(HAND, 4.6, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, 5.9, -0.4))
+end
+
+-- Cung cầm tay trái, dựng đứng, bụng cung quay về phía trước.
 function weapons.Bow(k, _, off, p, elite)
-	local color = elite and p.trim or WOOD
-	attach(off, k.cyl("BowGrip", 0.2, 1, k.at(-1.05, 1.9, 0) * FORWARD, DARK_WOOD, M.Wood))
+	local x, color = -HAND, elite and p.trim or WOOD
+	local grip = attach(off, k.box("Grip", 0.22, 0.8, 0.26, k.at(x, 2.2, -0.45), DARK_WOOD), "WeaponJoint", k.at(x, 2.2, -0.45))
 	for _, side in ipairs({ -1, 1 }) do
-		local tilt = CFrame.Angles(math.rad(90 + side * 24), 0, 0)
-		attach(off, k.cyl("BowLimb", 0.17, 1.4, k.at(-1.05, 2.18, side * 1.1) * tilt, color, M.Wood))
+		attach(grip, k.box("BowLimb", 0.18, 1, 0.24, k.at(x, 2.2 + side * 0.85, -0.37) * CFrame.Angles(side * 0.18, 0, 0), color, M.Wood))
+		attach(grip, k.box("BowLimb", 0.16, 1, 0.18, k.at(x, 2.2 + side * 1.72, -0.06) * CFrame.Angles(side * 0.55, 0, 0), color, M.Wood))
 	end
-	attach(off, k.cyl("BowString", 0.05, 3.4, k.at(-1.05, 2.46, 0) * FORWARD, Color3.fromRGB(240, 236, 224)))
+	attach(grip, k.cyl("BowString", 0.05, 4.2, k.at(x, 2.2, 0.2), Color3.fromRGB(240, 236, 224)))
+	-- Mũi tên đặt sẵn, client chỉ hiện lúc giương cung.
+	local arrow = attach(grip, k.cyl("Nocked", 0.1, 2.2, k.at(x, 2.2, -0.7) * FORWARD, LIGHT_WOOD, M.Wood))
+	arrow.Transparency = 1
+end
+
+function weapons.Club(k, hand, _, p)
+	local grip = newGrip(k, hand, HAND, 1.4, DARK_WOOD)
+	attach(grip, k.cyl("ClubNeck", 0.5, 1.6, k.at(HAND, 3.4, -0.4), WOOD, M.Wood))
+	attach(grip, k.egg("ClubHead", 1.3, 2.6, 1.3, k.at(HAND, 5, -0.4), WOOD, M.Wood))
+	for index = 0, 5 do
+		local turn = CFrame.Angles(0, index * math.pi / 3, 0)
+		attach(grip, k.cyl("ClubSpike", 0.22, 0.6, k.at(HAND, 4.7 + index % 2 * 0.7, -0.4) * turn * CFrame.new(0, 0, -0.7 * k.scale) * FORWARD, p.metal, M.Metal))
+	end
+	marker(k, grip, "TrailBase", k.at(HAND, 3.6, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, 6.2, -0.4))
+end
+
+-- Khiên hình giọt nước: nửa trên vuông, nửa dưới vát nhọn, viền kim loại và hoa văn vàng.
+local function heaterShield(k, torso, p, elite)
+	local face = k.at(-1.05, 2.75, -1) * CFrame.Angles(0, 0.2, 0)
+	local function plate(name, grow, depth, color, material)
+		attach(torso, k.box(name, 1.6 + grow, 1.3 + grow * 0.5, 0.16, face * CFrame.new(0, 0.55 * k.scale, -depth * k.scale), color, material))
+		for _, side in ipairs({ -1, 1 }) do
+			attach(torso, k.wedge(name, 0.16, 1.2 + grow * 0.6, 0.8 + grow / 2,
+				face * CFrame.new(side * (0.4 + grow / 4) * k.scale, (-0.7 - grow * 0.1) * k.scale, -depth * k.scale)
+					* CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.Angles(math.pi, 0, 0), color, material))
+		end
+	end
+	plate("ShieldRim", 0.26, 0, elite and p.trim or p.metal, M.Metal)
+	plate("Shield", 0, 0.1, p.cloth, M.SmoothPlastic)
+	local front = -0.22 * k.scale
+	attach(torso, k.box("Emblem", 0.18, 1.3, 0.08, face * CFrame.new(0, 0.1 * k.scale, front), p.trim, M.Metal))
+	attach(torso, k.box("Emblem", 0.75, 0.16, 0.08, face * CFrame.new(0, 0.05 * k.scale, front), p.trim, M.Metal))
+	attach(torso, k.egg("Emblem", 0.36, 0.6, 0.12, face * CFrame.new(0, 0.62 * k.scale, front), p.trim, M.Metal))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.egg("Emblem", 0.22, 0.5, 0.12, face * CFrame.new(side * 0.3 * k.scale, 0.42 * k.scale, front) * CFrame.Angles(0, 0, -side * 0.5), p.trim, M.Metal))
+	end
 end
 
 local function buildHuman(model, config, palette, s, base, anchor, riding)
 	local k = bodyKit(model, base, s)
+	k.scale = s
 	local look, elite = config.look, config.elite
-	local metal = elite or look.head == "Crown"
-	local torso = attach(anchor, k.cyl(riding and "Rider" or "Torso", 1.5, 1.8, k.at(0, 2.95, 0),
-		palette.cloth, M.Fabric), riding and "RiderJoint" or "BodyJoint", k.at(0, 0.1, 0))
-	attach(torso, k.cyl("Tunic", 1.72, 0.8, k.at(0, 2, 0), metal and palette.cloth or palette.accent, M.Fabric))
-	attach(torso, k.cyl("Belt", 1.6, 0.22, k.at(0, 2.45, 0), palette.leather, M.Leather))
-	attach(torso, k.egg("Shoulders", 2.3, 0.95, 1.4, k.at(0, 3.6, 0), metal and palette.metal or palette.leather,
-		metal and M.Metal or M.Leather))
-	if metal then
-		attach(torso, k.egg("Breastplate", 1.62, 1.5, 1.66, k.at(0, 3.1, 0), palette.metal, M.Metal))
+	local giant = look.outfit == "giant"
+	local torso = attach(anchor, k.box(riding and "Rider" or "Torso", 1.66, 1.95, 0.96, k.at(0, 2.88, 0), palette.cloth),
+		riding and "RiderJoint" or "BodyJoint", k.at(0, 0.1, 0))
+	local dress = outfits[look.outfit](k, torso, palette, elite)
+	torso.Color = dress.color
+	if dress.metalLegs and look.outfit == "knight" then
+		torso.Material = M.Metal
 	end
 
-	local head = attach(torso, k.ball("Head", 1.1, k.at(0, 4.42, 0), SKIN), "Neck", k.at(0, 3.9, 0))
-	heads[look.head](k, head, palette)
-	if elite and look.head ~= "StrawHat" then
-		attach(head, k.egg("Plume", 0.32, 0.9, 1.4, k.at(0, 5.25, 0.2), palette.trim, M.Fabric))
-	end
+	local head = attach(torso, k.head(1.02, k.at(0, 4.42, 0), giant and GIANT_SKIN or palette.skin, giant), "Neck", k.at(0, 3.9, 0))
+	heads[look.head](k, head, palette, elite)
 
 	local arms = {}
-	for name, x in pairs({ RightArm = 1.05, LeftArm = -1.05 }) do
-		local arm = attach(torso, k.cyl(name, 0.6, 1.7, k.at(x, 2.9, 0), metal and palette.metal or palette.cloth,
-			metal and M.Metal or M.Fabric), name .. "Joint", k.at(x, 3.6, 0))
-		attach(arm, k.ball("Hand", 0.62, k.at(x, 2.05, 0), SKIN))
+	local metalArms = look.outfit == "knight"
+	for name, side in pairs({ RightArm = 1, LeftArm = -1 }) do
+		local x = side * HAND
+		local arm = attach(torso, k.box(name, 0.76, 1.4, 0.84, k.at(x, 3.1, 0), dress.sleeve, metalArms and M.Metal or M.SmoothPlastic),
+			name .. "Joint", k.at(x, 3.6, 0))
+		attach(arm, k.box("Hand", 0.7, 0.6, 0.78, k.at(x, 2.15, 0), dress.gloves or palette.skin, metalArms and M.Metal or M.SmoothPlastic))
+		if dress.shoulder then
+			attach(arm, k.egg("Shoulder", 1, 0.85, 1.12, k.at(x + side * 0.04, 3.7, 0), dress.shoulder, M.Metal))
+		end
 		arms[name] = arm
 	end
-	for name, x in pairs({ RightLeg = 0.42, LeftLeg = -0.42 }) do
-		local cframe = k.at(x, 1.05, 0)
-		local pivot = k.at(x, 1.95, 0)
+	for name, side in pairs({ RightLeg = 1, LeftLeg = -1 }) do
+		local cframe = k.at(side * 0.43, 1.05, 0)
+		local pivot = k.at(side * 0.43, 1.9, 0)
 		if riding then -- hai chân quặp hai bên lưng ngựa
-			cframe = k.at(x * 2.6, 1.3, -0.35) * CFrame.Angles(math.rad(25), 0, 0)
+			cframe = k.at(side * 1.2, 1.35, -0.35) * CFrame.Angles(math.rad(25), 0, 0)
 			pivot = cframe
 		end
-		local leg = attach(torso, k.cyl(name, 0.68, 1.8, cframe, palette.leather, M.Fabric),
+		local material = dress.metalLegs and M.Metal or M.SmoothPlastic
+		local leg = attach(torso, k.box(name, 0.8, 1.8, 0.88, cframe, dress.leg, material),
 			riding and "Rider" .. name or name .. "Joint", pivot)
-		attach(leg, k.egg("Boot", 0.78, 0.6, 1.15, cframe * CFrame.new(0, -0.78 * s, -0.12 * s), DARK_WOOD, M.Leather))
+		attach(leg, k.box("Boot", 0.86, 0.6, 1.12, cframe * CFrame.new(0, -0.72 * s, -0.1 * s), dress.boot, material))
+		if dress.metalLegs then
+			attach(leg, k.egg("Knee", 0.6, 0.5, 0.4, cframe * CFrame.new(0, 0.15 * s, -0.42 * s), palette.metal, M.Metal))
+		end
 	end
 
 	weapons[look.weapon](k, arms.RightArm, arms.LeftArm, palette, elite)
-	if look.weapon == "Bow" then
-		attach(torso, k.cyl("Quiver", 0.5, 1.6, k.at(0.3, 3.2, 0.85) * CFrame.Angles(0, 0, 0.35), palette.leather, M.Leather))
-	end
 	if look.shield then
-		local face = k.at(-0.8, 2.75, -1) * FORWARD
-		attach(torso, k.cyl("ShieldRim", elite and 2.3 or 2, 0.16, face, palette.trim, M.Metal))
-		attach(torso, k.cyl("Shield", elite and 2.05 or 1.75, 0.26, face, metal and palette.metal or palette.cloth, M.Metal))
-		attach(torso, k.ball("ShieldBoss", 0.55, k.at(-0.8, 2.75, -1.1), palette.trim, M.Metal))
+		heaterShield(k, torso, palette, elite or look.head == "Crown")
 	end
-	if look.cape or (elite and config.class ~= "Archer") then
-		attach(torso, k.box("Cape", 1.5, 2.5, 0.14, k.at(0, 2.6, 0.95) * CFrame.Angles(math.rad(-10), 0, 0),
+	if look.cape or (elite and not config.ranged) then
+		attach(torso, k.box("Cape", 1.7, 2.6, 0.14, k.at(0, 2.6, 0.78) * CFrame.Angles(math.rad(-9), 0, 0),
 			look.cape and Color3.fromRGB(176, 40, 48) or palette.cloth, M.Fabric))
 	end
 end
@@ -1475,26 +1936,37 @@ end
 local function buildHorse(model, config, palette)
 	local k = bodyKit(model, CFrame.new(), 1)
 	local coat = palette.horse
-	local dark = coat:Lerp(Color3.fromRGB(30, 24, 22), 0.5)
-	local body = attach(model.PrimaryPart, k.egg("Torso", 1.9, 2.1, 4.8, k.at(0, 3.1, 0), coat), "BodyJoint", k.at(0, 0.1, 0))
-	attach(body, k.cyl("HorseNeck", 1.05, 2.4, k.at(0, 4.2, -2) * CFrame.Angles(math.rad(-38), 0, 0), coat))
-	attach(body, k.egg("HorseHead", 0.85, 0.95, 1.9, k.at(0, 5.1, -3.1) * CFrame.Angles(math.rad(-28), 0, 0), coat))
-	attach(body, k.box("Mane", 0.25, 2.2, 0.6, k.at(0, 4.6, -1.6) * CFrame.Angles(math.rad(-38), 0, 0), dark, M.Fabric))
-	attach(body, k.egg("Tail", 0.45, 1.9, 0.6, k.at(0, 2.9, 2.45) * CFrame.Angles(math.rad(-18), 0, 0), dark, M.Fabric))
-	attach(body, k.egg("Saddle", 2.05, 1.5, 1.9, k.at(0, 3.5, 0.1), palette.cloth, M.Fabric))
+	local dark = coat:Lerp(Color3.fromRGB(30, 24, 22), 0.6)
+	local body = attach(model.PrimaryPart, k.box("Torso", 1.8, 1.8, 4.6, k.at(0, 3.1, 0), coat), "BodyJoint", k.at(0, 0.1, 0))
+	local neck = k.at(0, 4.5, -2.35) * CFrame.Angles(math.rad(-28), 0, 0)
+	attach(body, k.box("HorseNeck", 1, 2.3, 1.25, neck, coat))
+	attach(body, k.box("Mane", 0.32, 2.5, 0.5, neck * CFrame.new(0, 0.15, 0.75), dark, M.Fabric))
+	local face = k.at(0, 5.5, -3.35) * CFrame.Angles(math.rad(-22), 0, 0)
+	attach(body, k.box("HorseHead", 0.92, 1, 1.6, face, coat))
+	attach(body, k.box("Muzzle", 0.78, 0.74, 0.8, face * CFrame.new(0, -0.1, -1.1), dark))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(body, k.wedge("Ear", 0.24, 0.5, 0.3, face * CFrame.new(side * 0.3, 0.7, 0.5), coat))
+		attach(body, k.ball("HorseEye", 0.2, face * CFrame.new(side * 0.45, 0.18, -0.15), DARK))
+		attach(body, k.box("Bridle", 0.06, 0.12, 1.5, face * CFrame.new(side * 0.48, -0.12, -0.4), DARK_WOOD))
+	end
+	attach(body, k.box("Tail", 0.4, 1.9, 0.45, k.at(0, 3, 2.5) * CFrame.Angles(math.rad(-16), 0, 0), dark, M.Fabric))
+	-- Áo phủ ngựa màu đội, viền vàng.
+	attach(body, k.box("Caparison", 2.02, 1.85, 4.72, k.at(0, 2.98, 0), palette.cloth, M.Fabric))
+	attach(body, k.box("CaparisonTrim", 2.08, 0.2, 4.78, k.at(0, 2.12, 0), palette.trim, M.Fabric))
+	attach(body, k.box("Saddle", 1.5, 0.5, 1.7, k.at(0, 4.05, 0.15), palette.leather))
 	if config.elite then
-		attach(body, k.egg("Caparison", 2.2, 2, 3.8, k.at(0, 2.95, 0), palette.accent, M.Fabric))
-		attach(body, k.egg("HorseArmor", 0.95, 0.6, 1.5, k.at(0, 5.3, -3.15) * CFrame.Angles(math.rad(-28), 0, 0), palette.metal, M.Metal))
+		attach(body, k.box("HorseArmor", 1, 0.5, 1.3, face * CFrame.new(0, 0.42, -0.25), palette.metal, M.Metal))
+		attach(body, k.box("NeckArmor", 1.1, 1.2, 1.35, neck * CFrame.new(0, -0.3, -0.05), palette.metal, M.Metal))
 	end
 	local legs = {
-		{ "RightLegJoint", 0.6, -1.5 }, { "LeftLegJoint", -0.6, -1.5 },
-		{ "LeftBackLegJoint", 0.6, 1.5 }, { "RightBackLegJoint", -0.6, 1.5 },
+		{ "RightLegJoint", 0.55, -1.7 }, { "LeftLegJoint", -0.55, -1.7 },
+		{ "LeftBackLegJoint", 0.55, 1.7 }, { "RightBackLegJoint", -0.55, 1.7 },
 	}
 	for _, leg in ipairs(legs) do
-		local part = attach(body, k.cyl("HorseLeg", 0.58, 2.3, k.at(leg[2], 1.3, leg[3]), coat), leg[1], k.at(leg[2], 2.4, leg[3]))
-		attach(part, k.cyl("Hoof", 0.7, 0.4, k.at(leg[2], 0.2, leg[3]), dark))
+		local part = attach(body, k.box("HorseLeg", 0.62, 2.2, 0.7, k.at(leg[2], 1.25, leg[3]), coat), leg[1], k.at(leg[2], 2.3, leg[3]))
+		attach(part, k.box("Hoof", 0.72, 0.45, 0.82, k.at(leg[2], 0.22, leg[3]), dark))
 	end
-	buildHuman(model, config, palette, 1, CFrame.new(0, 2, 0.1), body, true)
+	buildHuman(model, config, palette, 1, CFrame.new(0, 2.1, 0.1), body, true)
 end
 
 local function buildRam(model, config, palette)
@@ -1538,7 +2010,7 @@ local function buildUnit(model, config, palette)
 		model:SetAttribute("Height", config.elite and 8.4 or 7)
 	elseif config.look.horse then
 		buildHorse(model, config, palette)
-		model:SetAttribute("Height", 7.6)
+		model:SetAttribute("Height", 8.4)
 	else
 		buildHuman(model, config, palette, scale, CFrame.new(), model.PrimaryPart, false)
 		model:SetAttribute("Height", 5.6 * scale)
@@ -1575,8 +2047,8 @@ function AssetFactory.BuildAll()
 	for team, palette in pairs(PALETTES) do
 		for typeName, config in pairs(UnitConfig.Types) do
 			local name = team .. "_" .. typeName
-			-- Xe công thành chỉ có bên địch, chỉ huy chỉ có bên ta.
-			local skip = (team == "Ally" and config.siege) or (team == "Enemy" and typeName == "Commander")
+			-- Xe công thành và trùm chỉ có bên địch, chỉ huy chỉ có bên ta.
+			local skip = (team == "Ally" and (config.siege or config.boss)) or (team == "Enemy" and typeName == "Commander")
 			if not skip and not units:FindFirstChild(name) then
 				local model = newModel(name)
 				buildUnit(model, config, palette)
@@ -1591,7 +2063,7 @@ return AssetFactory
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX39"><Properties>
+<Item class="ModuleScript" referent="RBX40"><Properties>
 <string name="Name">Buffs</string>
 <ProtectedString name="Source"><![CDATA[-- Hệ số cộng thêm cho quân ta: nhà huấn luyện, cấp Lâu Đài và kỹ năng Đức Tin.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1605,19 +2077,27 @@ local GameState = ReplicatedStorage:WaitForChild("GameState")
 local NONE = {}
 local training = {} -- [nhóm lính] = thông số của nhà huấn luyện
 local faithLeft = 0
+local housing = 0
 
 function Buffs.RefreshTraining()
 	training = {}
+	housing = 0
 	for _, building in pairs(BuildingServer.Buildings) do
 		if building.config.trains then
 			training[building.config.trains] = building.stats
 		end
+		housing = housing + (building.stats.housing or 0)
 	end
 end
 BuildingServer.Changed:Connect(Buffs.RefreshTraining)
 
 local function faith(key)
 	return faithLeft > 0 and GameConfig.Skills.Faith[key] or 0
+end
+
+-- Số lính nuôi thêm được nhờ nhà dân.
+function Buffs.Housing()
+	return housing
 end
 
 function Buffs.UnitDamage(class)
@@ -1658,7 +2138,7 @@ return Buffs
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX40"><Properties>
+<Item class="ModuleScript" referent="RBX41"><Properties>
 <string name="Name">BuildingServer</string>
 <ProtectedString name="Source"><![CDATA[-- Đặt / nâng cấp / bán công trình. Client chỉ gửi yêu cầu, mọi kiểm tra nằm ở đây.
 local Players = game:GetService("Players")
@@ -1712,6 +2192,54 @@ local function applyLevel(building, level, branch)
 	AssetFactory.ApplyLevel(building.model, level)
 end
 
+-- Tường gồm 4 nhánh "ArmN/E/S/W". Chỉ hiện nhánh nối với tường, cổng, tháp bên cạnh để hàng tường liền mạch.
+local ARMS = {
+	{ name = "ArmN", x = 0, z = -1, opposite = "ArmS" }, { name = "ArmE", x = 1, z = 0, opposite = "ArmW" },
+	{ name = "ArmS", x = 0, z = 1, opposite = "ArmN" }, { name = "ArmW", x = -1, z = 0, opposite = "ArmE" },
+}
+
+local function refreshArms(building)
+	if not building.arms then
+		return
+	end
+	local cell, shown, count = building.cells[1], {}, 0
+	for _, arm in ipairs(ARMS) do
+		local other = cells[GridUtil.Key(cell.x + arm.x, cell.z + arm.z)]
+		if other and other.config.size == 1 then
+			shown[arm.name] = true
+			count = count + 1
+		end
+	end
+	if count == 0 then -- đứng một mình: theo hướng người chơi xoay
+		shown[building.rotation % 2 == 0 and "ArmE" or "ArmN"] = true
+		count = 1
+	end
+	if count == 1 then -- đầu hàng: kéo dài sang phía đối diện cho đủ ô
+		for _, arm in ipairs(ARMS) do
+			if shown[arm.name] then
+				shown[arm.opposite] = true
+				break
+			end
+		end
+	end
+	for name, arm in pairs(building.arms) do
+		arm.Parent = shown[name] and building.model or nil
+	end
+end
+
+local function refreshNeighbors(building)
+	if building.config.size ~= 1 then
+		return
+	end
+	local cell = building.cells[1]
+	for _, arm in ipairs(ARMS) do
+		local other = cells[GridUtil.Key(cell.x + arm.x, cell.z + arm.z)]
+		if other then
+			refreshArms(other)
+		end
+	end
+end
+
 -- Dựng model cho công trình theo loại hiện tại và gắn thông tin cho client đọc.
 local function createModel(building)
 	local model = ReplicatedStorage.Assets.Buildings[building.type]:Clone()
@@ -1721,7 +2249,17 @@ local function createModel(building)
 	model:SetAttribute("OwnerId", building.owner and building.owner.UserId or 0)
 	model:SetAttribute("Invested", building.invested)
 	applyLevel(building, 1)
-	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * building.rotation), 0))
+	building.arms = nil
+	if model:FindFirstChild("ArmN") then
+		building.arms = {}
+		for _, arm in ipairs(ARMS) do
+			building.arms[arm.name] = model[arm.name]
+		end
+	end
+	-- Công trình có nhánh tự xếp theo ô bên cạnh nên không xoay cả khối.
+	local turn = building.arms and 0 or building.rotation
+	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * turn), 0))
+	refreshArms(building)
 	model.Parent = workspace.Buildings
 end
 
@@ -1744,6 +2282,8 @@ local function create(owner, typeName, cx, cz, rotation, invested)
 	for _, cell in ipairs(building.cells) do
 		cells[GridUtil.Key(cell.x, cell.z)] = building
 	end
+	refreshArms(building)
+	refreshNeighbors(building)
 	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
 	BuildingServer.Changed:Fire()
 	return building
@@ -1775,6 +2315,7 @@ local function remove(building)
 	for _, cell in ipairs(building.cells) do
 		cells[GridUtil.Key(cell.x, cell.z)] = nil
 	end
+	refreshNeighbors(building)
 	BuildingServer.GridVersion = BuildingServer.GridVersion + 1
 	building.model:Destroy()
 	BuildingServer.Changed:Fire()
@@ -1964,7 +2505,7 @@ return BuildingServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX41"><Properties>
+<Item class="ModuleScript" referent="RBX42"><Properties>
 <string name="Name">CastleServer</string>
 <ProtectedString name="Source"><![CDATA[-- Lâu Đài: máu, cấp độ 1-5 và việc nâng cấp. Lâu Đài là của chung mọi người chơi.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2032,7 +2573,7 @@ return CastleServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX42"><Properties>
+<Item class="ModuleScript" referent="RBX43"><Properties>
 <string name="Name">CombatAI</string>
 <ProtectedString name="Source"><![CDATA[-- Quản lý mọi đơn vị (địch và lính đồng minh): di chuyển, tìm đường, phá tường, giao chiến.
 -- Đơn vị là Model neo (Anchored) do server dịch chuyển; client làm mượt và diễn hoạt ảnh.
@@ -2108,7 +2649,7 @@ local function refreshHealth(unit)
 	end
 end
 
--- options: healthScale, damageScale (sức mạnh theo đêm), home (vị trí đóng quân), owner (người chơi)
+-- options: healthScale, damageScale (sức mạnh theo đêm), home (vị trí đóng quân), facing (hướng nhìn), owner (người chơi)
 function CombatAI.Spawn(team, typeName, position, options)
 	options = options or {}
 	local config = UnitConfig.Types[typeName]
@@ -2129,8 +2670,9 @@ function CombatAI.Spawn(team, typeName, position, options)
 		model = model,
 		root = model.PrimaryPart,
 		position = Vector3.new(position.X, 0, position.Z),
-		facing = Vector3.new(0, 0, -1),
+		facing = options.facing or Vector3.new(0, 0, -1),
 		home = options.home,
+		homeFacing = options.facing or (options.home and GridUtil.CampFacing(options.home)), -- hướng nhìn khi đứng gác
 		owner = options.owner,
 		cooldown = 0,
 		retarget = random:NextNumber(0, RETARGET_TIME),
@@ -2184,11 +2726,23 @@ function CombatAI.Heal(unit, amount)
 	end
 end
 
-function CombatAI.SetHome(unit, position)
+function CombatAI.SetHome(unit, position, facing)
 	unit.home = position
+	unit.homeFacing = facing or GridUtil.CampFacing(position)
 	unit.targetUnit = nil
 	unit.repathIn = 0
 	unit.marching = true -- đi tới vị trí mới trước, chỉ đánh địch vừa tầm
+end
+
+CombatAI.MopUp = false -- WaveManager bật khi địch đã ra hết và chỉ còn vài tên
+
+-- Sau mỗi đêm, quân còn sống quay về đúng vị trí và hướng gác đã đặt.
+function CombatAI.ReturnHome()
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		unit.targetUnit = nil
+		unit.repathIn = 0
+		unit.marching = true
+	end
 end
 
 -- kind: "Arrow" có thể bị khiên đỡ hoàn toàn, "Melee" thì không.
@@ -2206,7 +2760,7 @@ function CombatAI.Damage(unit, amount, kind)
 		return
 	end
 	CombatAI.Remove(unit)
-	Effects.Play("Death", { position = unit.position, siege = unit.config.siege })
+	Effects.Play("Death", { position = unit.position, siege = unit.config.siege, boss = unit.config.boss })
 	if unit.team == "Enemy" then
 		CombatAI.EnemyKilled:Fire(unit)
 	else
@@ -2261,16 +2815,21 @@ local function beginAttack(unit, targetPosition)
 	unit.cooldown = unit.config.interval / speed
 	unit.attackCount = unit.attackCount + 1
 	unit.model:SetAttribute("AttackCount", unit.attackCount)
-	if unit.config.ranged then
+	if unit.config.slam then
+		-- Giơ chùy trước, đòn đập rơi xuống sau `windup` giây.
+		unit.slam = { left = unit.config.slam.windup, position = unit.position + unit.facing * unit.range * 0.75 }
+	elseif unit.config.ranged then
 		Effects.Play("Arrow", {
 			from = unit.position + Vector3.new(0, 3, 0),
 			to = targetPosition + Vector3.new(0, 2.5, 0),
 			speed = 90,
 		})
 	else
-		Effects.Play(unit.config.siege and "Slam" or "Melee", { position = targetPosition, radius = 4 })
+		Effects.Play(unit.config.siege and "RamHit" or "Melee", {
+			position = targetPosition, from = unit.position, weapon = unit.config.look.weapon,
+		})
 	end
-	return true
+	return not unit.config.slam -- đòn đập đất tự gây sát thương khi rơi xuống
 end
 
 local function damageOf(unit)
@@ -2300,6 +2859,44 @@ end
 local function attackKeep(unit)
 	if beginAttack(unit, Vector3.new(0, 0, 0)) then
 		CombatAI.KeepDamaged:Fire(damageOf(unit) * unit.config.buildingMultiplier)
+	end
+end
+
+-- Sát thương diện rộng lên một đội, hất văng từ tâm nổ.
+function CombatAI.DamageArea(team, center, radius, amount, knockback)
+	for _, target in ipairs(CombatAI.GetInRadius(team, center, radius)) do
+		local dx, dz = target.position.X - center.X, target.position.Z - center.Z
+		local length = math.max(math.sqrt(dx * dx + dz * dz), 0.1)
+		CombatAI.Damage(target, amount, "Blast")
+		local push = knockback * (1 - target.config.steadiness)
+		if target.alive and push > 0.05 then
+			CombatAI.Nudge(target, dx / length * push, dz / length * push)
+		end
+	end
+end
+
+local function stepSlam(unit, dt)
+	local slam = unit.slam
+	slam.left = slam.left - dt
+	if slam.left > 0 then
+		return
+	end
+	unit.slam = nil
+	local radius = unit.config.slam.radius
+	Effects.Play("BossSlam", { position = slam.position, radius = radius })
+	CombatAI.DamageArea("Ally", slam.position, radius, damageOf(unit), unit.config.knockback)
+	local buildingDamage = damageOf(unit) * unit.config.buildingMultiplier
+	local hit = {}
+	for _, building in pairs(BuildingServer.Buildings) do
+		if building.config.blocks and distanceToBuilding(slam.position, building) <= radius then
+			table.insert(hit, building)
+		end
+	end
+	for _, building in ipairs(hit) do
+		BuildingServer.Damage(building, buildingDamage)
+	end
+	if GridUtil.DistanceToKeep(slam.position) <= radius then
+		CombatAI.KeepDamaged:Fire(buildingDamage)
 	end
 end
 
@@ -2460,6 +3057,10 @@ end
 
 local function stepEnemy(unit, dt)
 	local config = unit.config
+	if unit.slam then
+		stepSlam(unit, dt)
+		return
+	end
 	unit.retarget = unit.retarget - dt
 	if unit.retarget <= 0 then
 		unit.retarget = RETARGET_TIME
@@ -2538,6 +3139,9 @@ local function stepAlly(unit, dt)
 			-- Không đuổi quá xa vị trí đóng quân, để giữ đội hình.
 			if near and flatDistance(near.position, unit.home) <= config.aggro then
 				unit.targetUnit = near
+			elseif CombatAI.MopUp and config.cost then
+				-- Tàn quân địch: lính rảnh tự truy kích, không đứng nhìn chúng bắn phá từ xa.
+				unit.targetUnit = CombatAI.GetNearest("Enemy", unit.position, math.huge)
 			end
 		end
 	end
@@ -2554,6 +3158,7 @@ local function stepAlly(unit, dt)
 	local goal = target and target.position or unit.home
 	if not target and flatDistance(unit.position, goal) < 1.5 then
 		unit.marching = nil
+		unit.facing = unit.homeFacing or unit.facing
 		setState(unit, "Idle")
 		return
 	end
@@ -2606,12 +3211,13 @@ return CombatAI
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX43"><Properties>
+<Item class="ModuleScript" referent="RBX44"><Properties>
 <string name="Name">CommanderServer</string>
 <ProtectedString name="Source"><![CDATA[-- Chỉ huy: mỗi người chơi có một, hồi sinh khi ngã xuống, có 10 cấp và 2 kỹ năng.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Buffs = require(script.Parent.Buffs)
 local CombatAI = require(script.Parent.CombatAI)
 local EconomyManager = require(script.Parent.EconomyManager)
@@ -2626,7 +3232,7 @@ local function spawnCommander(player)
 	-- Mỗi người chơi đứng lệch nhau một chút trước cửa Lâu Đài.
 	local index = table.find(Players:GetPlayers(), player) or 1
 	local home = Vector3.new(((index - 1) % 5 - 2) * 4 + 8, 0, -ring)
-	commanders[player] = { unit = CombatAI.Spawn("Ally", "Commander", home, { home = home, owner = player }) }
+	commanders[player] = { unit = CombatAI.Spawn("Ally", "Commander", home, { home = home, owner = player, facing = GridUtil.CampFacing(home) }) }
 	player:SetAttribute("CommanderRespawnAt", 0)
 end
 
@@ -2729,7 +3335,7 @@ return CommanderServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX44"><Properties>
+<Item class="ModuleScript" referent="RBX45"><Properties>
 <string name="Name">DataManager</string>
 <ProtectedString name="Source"><![CDATA[-- Lưu thành tích bằng DataStoreService: đêm cao nhất đã sống sót, số lần thắng, số địch đã diệt.
 -- Nếu đọc dữ liệu thất bại thì KHÔNG ghi đè, tránh mất tiến trình của người chơi.
@@ -2864,7 +3470,7 @@ return DataManager
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX45"><Properties>
+<Item class="ModuleScript" referent="RBX46"><Properties>
 <string name="Name">EconomyManager</string>
 <ProtectedString name="Source"><![CDATA[-- Toàn bộ việc cộng/trừ vàng nằm ở server. Vàng lưu trong leaderstats.Gold.
 local Players = game:GetService("Players")
@@ -2955,7 +3561,7 @@ return EconomyManager
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX46"><Properties>
+<Item class="ModuleScript" referent="RBX47"><Properties>
 <string name="Name">Effects</string>
 <ProtectedString name="Source"><![CDATA[-- Gửi hiệu ứng hình ảnh/âm thanh và thông báo cho client. Không ảnh hưởng logic game.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2979,7 +3585,7 @@ return Effects
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="Script" referent="RBX47"><Properties>
+<Item class="Script" referent="RBX48"><Properties>
 <string name="Name">GameManager</string>
 <ProtectedString name="Source"><![CDATA[-- Điểm khởi động của server: dựng map, nhận Remote và điều phối trạng thái
 -- Menu -> Build (ban ngày) -> Wave (ban đêm) -> (Build ...) -> Win / Lose.
@@ -3019,6 +3625,7 @@ local random = Random.new()
 local phase = "Menu"
 local night = 0 -- đêm đang diễn ra hoặc vừa qua
 local timeLeft = 0
+local nextGates = { 1 } -- trại sẽ xuất quân trong đêm tới
 local losses = {} -- [người chơi] = số lính ngã trong đêm nay
 
 local function publish()
@@ -3026,6 +3633,7 @@ local function publish()
 	GameState:SetAttribute("TotalNights", WaveConfig.TOTAL_NIGHTS)
 	GameState:SetAttribute("TimeLeft", math.ceil(timeLeft))
 	GameState:SetAttribute("EnemiesLeft", phase == "Wave" and WaveManager.Remaining() or 0)
+	GameState:SetAttribute("ArmyCap", ArmyServer.Cap())
 	GameState:SetAttribute("Phase", phase)
 end
 
@@ -3040,14 +3648,18 @@ end
 local function enterBuild(duration)
 	phase = "Build"
 	timeLeft = duration
-	local gates = WaveConfig.Gates(night + 1)
+	nextGates = WaveConfig.PickGates(night + 1, random)
 	local names = {}
-	for _, gate in ipairs(gates) do
+	for _, gate in ipairs(nextGates) do
 		table.insert(names, GameConfig.GATE_NAMES[gate])
 	end
-	GameState:SetAttribute("NextSoldiers", WaveConfig.SoldierCount(night + 1))
+	local soldiers, siege = WaveConfig.Compose(night + 1)
+	local boss = WaveConfig.HasBoss(night + 1)
+	GameState:SetAttribute("NextSoldiers", #soldiers)
+	GameState:SetAttribute("NextSiege", #siege - (boss and 1 or 0))
+	GameState:SetAttribute("NextBoss", boss)
 	GameState:SetAttribute("NextGates", table.concat(names, ", "))
-	MapBuilder.SetActiveCamps(gates)
+	MapBuilder.SetActiveCamps(nextGates)
 	rollWeather(DAY_WEATHER)
 	publish()
 end
@@ -3083,7 +3695,7 @@ local function startNight()
 	phase = "Wave"
 	timeLeft = 0
 	table.clear(losses)
-	WaveManager.StartNight(night)
+	WaveManager.StartNight(night, nextGates)
 	rollWeather(NIGHT_WEATHER)
 	publish()
 	Effects.Play("WaveStart", { night = night })
@@ -3118,10 +3730,11 @@ local function surviveNight()
 	BuildingServer.RepairAll()
 	CastleServer.DawnRepair()
 	CombatAI.HealAllies()
+	CombatAI.ReturnHome()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local lost = losses[player]
 		Effects.Notify(player, "Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, "
-			.. (lost and "mất " .. lost .. " lính" or "không mất lính nào") .. ". Quân và công trình được hồi phục")
+			.. (lost and "mất " .. lost .. " lính" or "không mất lính nào") .. ". Quân còn lại về vị trí và được hồi máu")
 	end
 	enterBuild(GameConfig.BUILD_TIME)
 end
@@ -3197,10 +3810,11 @@ end))
 
 bind(Remotes.UpgradeCastle, whilePlaying(CastleServer.Upgrade))
 bind(Remotes.BuyUnit, whilePlaying(ArmyServer.Buy))
-bind(Remotes.MoveUnit, whilePlaying(ArmyServer.Move))
+bind(Remotes.MoveUnits, whilePlaying(ArmyServer.Move))
+bind(Remotes.FaceUnits, whilePlaying(ArmyServer.Face))
 bind(Remotes.RallyArmy, whilePlaying(ArmyServer.Rally))
-bind(Remotes.DismissUnit, whilePlaying(function(player, model)
-	local ok, result = ArmyServer.Dismiss(player, model)
+bind(Remotes.DismissUnits, whilePlaying(function(player, models)
+	local ok, result = ArmyServer.Dismiss(player, models)
 	if ok then
 		Effects.Notify(player, "Đã cho giải ngũ, nhận lại " .. result .. " vàng")
 	end
@@ -3318,7 +3932,7 @@ publish()
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX48"><Properties>
+<Item class="ModuleScript" referent="RBX49"><Properties>
 <string name="Name">MapBuilder</string>
 <ProtectedString name="Source"><![CDATA[-- Dựng bản đồ, Lâu Đài, trại địch và cây cỏ trong Workspace khi server khởi động.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -3729,7 +4343,7 @@ return MapBuilder
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX49"><Properties>
+<Item class="ModuleScript" referent="RBX50"><Properties>
 <string name="Name">Navigation</string>
 <ProtectedString name="Source"><![CDATA[-- Tìm đường: đi thẳng nếu không vướng, ngược lại dùng PathfindingService.
 -- Kết quả được cache theo (đội, ô xuất phát, ô đích, phiên bản lưới) để cả đoàn địch dùng chung.
@@ -3848,9 +4462,9 @@ return Navigation
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX50"><Properties>
+<Item class="ModuleScript" referent="RBX51"><Properties>
 <string name="Name">Shapes</string>
-<ProtectedString name="Source"><![CDATA[-- Các khối hình trơn dùng để dựng model: hộp, trụ đứng, cầu, elip, nón, mái dốc.
+<ProtectedString name="Source"><![CDATA[-- Các khối hình trơn dùng để dựng model: hộp, trụ đứng, cầu, elip, nón, chóp, mái dốc, đầu nhân vật.
 -- Mọi hàm trả về Part đã neo. cframe là tâm khối, trừ Cone (tâm đáy).
 local Shapes = {}
 
@@ -3898,6 +4512,32 @@ function Shapes.Egg(parent, name, size, cframe, color, material)
 	return part
 end
 
+-- Đầu nhân vật kiểu Roblox cổ điển kèm khuôn mặt, nhìn về -Z.
+function Shapes.Head(parent, name, height, cframe, color, faceless)
+	local part = finish(Instance.new("Part"), parent, name, Vector3.new(height * 2, height, height), cframe, color)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Head
+	mesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	mesh.Parent = part
+	if not faceless then
+		local face = Instance.new("Decal")
+		face.Name = "Face"
+		face.Face = Enum.NormalId.Front
+		face.Texture = "rbxasset://textures/face.png"
+		face.Parent = part
+	end
+	return part
+end
+
+-- Chóp bốn mặt, đáy vuông. cframe là tâm đáy.
+function Shapes.Pyramid(parent, name, width, height, cframe, color, material)
+	local half = Vector3.new(width / 2, height, width / 2)
+	for index = 0, 3 do
+		finish(Instance.new("CornerWedgePart"), parent, name, half,
+			cframe * CFrame.Angles(0, index * math.pi / 2, 0) * CFrame.new(-width / 4, height / 2, width / 4), color, material)
+	end
+end
+
 -- Nêm: mặt đứng ở phía +Z, dốc xuống phía -Z.
 function Shapes.Wedge(parent, name, size, cframe, color, material)
 	return finish(Instance.new("WedgePart"), parent, name, size, cframe, color, material)
@@ -3925,9 +4565,9 @@ return Shapes
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX51"><Properties>
+<Item class="ModuleScript" referent="RBX52"><Properties>
 <string name="Name">TowerAI</string>
-<ProtectedString name="Source"><![CDATA[-- Tháp cung: quét địch gần nhất trong tầm rồi bắn.
+<ProtectedString name="Source"><![CDATA[-- Tháp phòng thủ: tháp cung bắn địch gần nhất, máy bắn đá ném vào chỗ đông địch nhất.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local BuildingServer = require(script.Parent.BuildingServer)
@@ -3938,32 +4578,75 @@ local Effects = require(script.Parent.Effects)
 local TowerAI = {}
 
 local MUZZLE = Vector3.new(0, 12, 0)
+local STONE_KNOCKBACK = 2.5
+local shooters = {} -- [kiểu tấn công] = { pick, fire }
 
-local function fire(building, target)
-	local from = building.position + MUZZLE
-	local speed = building.config.projectileSpeed
-	local damage = building.stats.damage * Buffs.TowerDamage()
-	Effects.Play("Arrow", {
-		from = from,
-		to = target.position + Vector3.new(0, 2.5, 0),
-		tower = building.model,
-		speed = speed,
-	})
-	task.delay((target.position - from).Magnitude / speed, function()
-		CombatAI.Damage(target, damage, "Arrow")
-	end)
-end
+shooters.Arrow = {
+	pick = function(building, range)
+		return (CombatAI.GetNearest("Enemy", building.position, range))
+	end,
+	fire = function(building, target)
+		local from = building.position + MUZZLE
+		local speed = building.config.projectileSpeed
+		local damage = building.stats.damage * Buffs.TowerDamage()
+		Effects.Play("Arrow", {
+			from = from,
+			to = target.position + Vector3.new(0, 2.5, 0),
+			tower = building.model,
+			speed = speed,
+		})
+		task.delay((target.position - from).Magnitude / speed, function()
+			CombatAI.Damage(target, damage, "Arrow")
+		end)
+	end,
+}
+
+shooters.Stone = {
+	-- Địch có nhiều đồng đội đứng gần nhất, bỏ qua địch đã lọt vào tầm chết.
+	pick = function(building, range)
+		local minRange = building.stats.minRange * GameConfig.RANGE_UNIT
+		local splash = building.stats.splash * GameConfig.RANGE_UNIT
+		local best, bestCount = nil, 0
+		for _, enemy in ipairs(CombatAI.GetInRadius("Enemy", building.position, range)) do
+			if (enemy.position - building.position).Magnitude >= minRange then
+				local count = #CombatAI.GetInRadius("Enemy", enemy.position, splash)
+				if enemy.config.boss then
+					count = count + 3
+				end
+				if count > bestCount then
+					best, bestCount = enemy, count
+				end
+			end
+		end
+		return best
+	end,
+	fire = function(building, target)
+		local from = building.position + MUZZLE
+		local speed = building.config.projectileSpeed
+		local time = (target.position - from).Magnitude / speed
+		local landing = target.position
+		if target.state == "Walk" then -- ném đón đầu địch đang đi
+			landing = landing + target.facing * target.config.speed * time
+		end
+		local radius = building.stats.splash * GameConfig.RANGE_UNIT
+		local damage = building.stats.damage * Buffs.TowerDamage()
+		Effects.Play("Stone", { from = from, to = landing, tower = building.model, time = time, radius = radius })
+		task.delay(time, function()
+			CombatAI.DamageArea("Enemy", landing, radius, damage, STONE_KNOCKBACK)
+		end)
+	end,
+}
 
 function TowerAI.Step(dt)
 	for _, building in pairs(BuildingServer.Buildings) do
-		if building.config.attack then
+		local shooter = shooters[building.config.attack]
+		if shooter then
 			building.cooldown = math.max(0, (building.cooldown or 0) - dt)
 			if building.cooldown <= 0 then
-				local range = building.stats.range * GameConfig.RANGE_UNIT
-				local target = CombatAI.GetNearest("Enemy", building.position, range)
+				local target = shooter.pick(building, building.stats.range * GameConfig.RANGE_UNIT)
 				if target then
 					building.cooldown = building.stats.interval / Buffs.TowerAttackSpeed()
-					fire(building, target)
+					shooter.fire(building, target)
 				else
 					building.cooldown = 0.2 -- không có địch thì không cần quét mỗi bước
 				end
@@ -3976,27 +4659,29 @@ return TowerAI
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX52"><Properties>
+<Item class="ModuleScript" referent="RBX53"><Properties>
 <string name="Name">WaveManager</string>
 <ProtectedString name="Source"><![CDATA[-- Đưa quân địch ra khỏi trại theo WaveConfig. Dùng hàng đợi theo thời gian nên hủy được bất cứ lúc nào.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local WaveConfig = require(ReplicatedStorage.Configs.WaveConfig)
+local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 local CombatAI = require(script.Parent.CombatAI)
+local Effects = require(script.Parent.Effects)
 
 local WaveManager = {}
 
 local MAX_SPAWN_TIME = 40 -- cả đêm ra quân trong tối đa 40 giây
+local MOP_UP_COUNT = 6 -- còn chừng này địch thì quân ta tự truy kích
 local queue = {} -- { time, unit, gate } sắp theo thời gian, lấy từ `head`
 local head = 1
 local clock = 0
 local healthScale, damageScale = 1, 1
 local random = Random.new()
 
-function WaveManager.StartNight(night)
+function WaveManager.StartNight(night, gates)
 	local soldiers, siege = WaveConfig.Compose(night)
-	local gates = WaveConfig.Gates(night)
 	local scale = WaveConfig.Multiplier(night)
 	local extraPlayers = math.max(0, #Players:GetPlayers() - 1)
 	healthScale = scale * (1 + GameConfig.EXTRA_PLAYER_HEALTH * extraPlayers)
@@ -4016,6 +4701,11 @@ function WaveManager.StartNight(night)
 	end)
 end
 
+-- Cập nhật mỗi bước: địch đã ra hết và gần tàn chưa.
+local function updateMopUp()
+	CombatAI.MopUp = head > #queue and #CombatAI.Units.Enemy <= MOP_UP_COUNT
+end
+
 function WaveManager.Step(dt)
 	clock = clock + dt
 	while queue[head] and queue[head].time <= clock do
@@ -4028,7 +4718,12 @@ function WaveManager.Step(dt)
 			cell.z * GameConfig.GRID_SIZE + random:NextNumber(-5, 5)
 		)
 		CombatAI.Spawn("Enemy", entry.unit, position, { healthScale = healthScale, damageScale = damageScale })
+		if UnitConfig.Types[entry.unit].boss then
+			Effects.NotifyAll("👹 Khổng Lồ xuất hiện từ trại " .. GameConfig.GATE_NAMES[entry.gate] .. "!")
+			Effects.Play("BossRoar", { position = position })
+		end
 	end
+	updateMopUp()
 end
 
 function WaveManager.Remaining()
@@ -4038,6 +4733,7 @@ end
 function WaveManager.Cancel()
 	table.clear(queue)
 	head = 1
+	CombatAI.MopUp = false
 end
 
 return WaveManager
@@ -4045,15 +4741,15 @@ return WaveManager
 </Properties>
 </Item>
 </Item>
-<Item class="StarterGui" referent="RBX53"><Properties>
+<Item class="StarterGui" referent="RBX54"><Properties>
 <string name="Name">StarterGui</string>
 </Properties>
-<Item class="ScreenGui" referent="RBX54"><Properties>
+<Item class="ScreenGui" referent="RBX55"><Properties>
 <string name="Name">HUD</string>
 <bool name="ResetOnSpawn">false</bool>
 <int name="DisplayOrder">2</int>
 </Properties>
-<Item class="LocalScript" referent="RBX55"><Properties>
+<Item class="LocalScript" referent="RBX56"><Properties>
 <string name="Name">HUDController</string>
 <ProtectedString name="Source"><![CDATA[-- HUD: vàng, đêm hiện tại, thời tiết, máu và nút nâng cấp Lâu Đài, thông báo, bảng bắt đầu / kết quả.
 local Players = game:GetService("Players")
@@ -4194,7 +4890,10 @@ local function refreshTop()
 	startButton.Visible = phase == "Build"
 	if phase == "Build" then
 		nightLabel.Text = "Ngày " .. (night + 1) .. "/" .. total .. "  ·  " .. (GameState:GetAttribute("TimeLeft") or 0) .. " giây  ·  " .. weather
-		previewLabel.Text = "Đêm nay: " .. (GameState:GetAttribute("NextSoldiers") or 0) .. " lính từ trại " .. (GameState:GetAttribute("NextGates") or "")
+		local siege = GameState:GetAttribute("NextSiege") or 0
+		previewLabel.Text = (GameState:GetAttribute("NextSoldiers") or 0) .. " lính · trại " .. (GameState:GetAttribute("NextGates") or "")
+			.. (siege > 0 and " · " .. siege .. " xe công thành" or "")
+			.. (GameState:GetAttribute("NextBoss") and " · 👹 Khổng Lồ" or "")
 	else
 		nightLabel.Text = "Đêm " .. night .. "/" .. total .. "  ·  " .. weather
 		previewLabel.Text = "Còn " .. (GameState:GetAttribute("EnemiesLeft") or 0) .. " địch"
@@ -4224,7 +4923,7 @@ local function refreshGold()
 	refreshKeep()
 end
 
-for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Weather", "NextSoldiers", "NextGates" }) do
+for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Weather", "NextSoldiers", "NextGates", "NextSiege", "NextBoss" }) do
 	GameState:GetAttributeChangedSignal(name):Connect(refreshTop)
 end
 GameState:GetAttributeChangedSignal("Phase"):Connect(refreshMenu)
@@ -4265,12 +4964,12 @@ refreshMenu()
 </Properties>
 </Item>
 </Item>
-<Item class="ScreenGui" referent="RBX56"><Properties>
+<Item class="ScreenGui" referent="RBX57"><Properties>
 <string name="Name">BuildMenu</string>
 <bool name="ResetOnSpawn">false</bool>
 <int name="DisplayOrder">1</int>
 </Properties>
-<Item class="LocalScript" referent="RBX57"><Properties>
+<Item class="LocalScript" referent="RBX58"><Properties>
 <string name="Name">BuildMenuController</string>
 <ProtectedString name="Source"><![CDATA[-- Cửa hàng (công trình / quân lính), bảng chỉ huy và bảng thông tin mục đang chọn.
 local Players = game:GetService("Players")
@@ -4424,8 +5123,7 @@ local function refreshCommander()
 	local level = player:GetAttribute("CommanderLevel") or 1
 	local dead = math.ceil((player:GetAttribute("CommanderRespawnAt") or 0) - now)
 	commanderTitle.Text = "👑 Chỉ huy cấp " .. level .. (dead > 0 and " · hồi sinh " .. dead .. "s" or "")
-	local castle = GameConfig.Castle[keep:GetAttribute("Level") or 1]
-	armyLabel.Text = "Quân số: " .. (player:GetAttribute("ArmyCount") or 0) .. " / " .. castle.armyCap
+	armyLabel.Text = "Quân số: " .. (player:GetAttribute("ArmyCount") or 0) .. " / " .. (GameState:GetAttribute("ArmyCap") or 0)
 
 	local cost = GameConfig.Commander.costs[level]
 	commanderUpgrade.Text = cost and ("Nâng cấp (" .. cost .. " vàng)") or "Đã đạt cấp tối đa"
@@ -4441,7 +5139,9 @@ end
 
 ---------------------------------------------------------------- Bảng mục đang chọn
 
-local selected = nil
+local selected = nil -- công trình đang chọn
+local squad = {} -- các lính đang chọn
+local confirmDismiss = false -- giải ngũ cả nhóm phải bấm hai lần
 local choices = {} -- [số thứ tự nút nâng cấp] = tên nhánh, chỉ có ở cấp rẽ nhánh
 local infoTitle = UI.Label({
 	Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 8), TextSize = 16, TextXAlignment = LEFT,
@@ -4451,18 +5151,16 @@ local infoBody = UI.Label({
 	TextColor3 = Colors.Muted, TextWrapped = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top,
 })
 
+local refreshInfo
 local upgradeButtons = {}
 for index = 1, 2 do
 	upgradeButtons[index] = UI.Button({
 		Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 178 + (index - 1) * 38),
 		BackgroundColor3 = Colors.Good, TextSize = 13,
 	}, function()
-		if not selected then
-			return
-		end
-		if selected:GetAttribute("UnitType") then
-			ClientBus.OrderRequested:Fire("Unit")
-		else
+		if #squad > 0 then
+			ClientBus.OrderRequested:Fire(index == 1 and "Unit" or "Face")
+		elseif selected then
 			Remotes.UpgradeBuilding:FireServer(selected, choices[index])
 		end
 	end)
@@ -4470,9 +5168,13 @@ end
 local sellButton = UI.Button({
 	Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 256), BackgroundColor3 = Colors.Bad, TextSize = 13,
 }, function()
-	if selected then
-		local remote = selected:GetAttribute("UnitType") and Remotes.DismissUnit or Remotes.SellBuilding
-		remote:FireServer(selected)
+	if #squad > 1 and not confirmDismiss then
+		confirmDismiss = true
+		refreshInfo()
+	elseif #squad > 0 then
+		Remotes.DismissUnits:FireServer(squad)
+	elseif selected then
+		Remotes.SellBuilding:FireServer(selected)
 	end
 end)
 local info = UI.Panel({
@@ -4482,12 +5184,13 @@ local info = UI.Panel({
 
 local BUILDING_STATS = {
 	{ "damage", "Sát thương", tostring }, { "range", "Tầm bắn", tostring }, { "interval", "Giây mỗi phát", tostring },
-	{ "income", "Vàng mỗi 10 giây", tostring }, { "damageBonus", "Sát thương lính", percent },
+	{ "splash", "Bán kính nổ", tostring },
+	{ "income", "Vàng mỗi 10 giây", tostring }, { "housing", "Giới hạn lính cộng thêm", tostring }, { "damageBonus", "Sát thương lính", percent },
 	{ "healthBonus", "Máu lính", percent }, { "attackSpeed", "Tốc độ đánh", percent },
 }
 
-local function healthLine()
-	return "Máu: " .. math.ceil(selected:GetAttribute("Health") or 0) .. " / " .. math.ceil(selected:GetAttribute("MaxHealth") or 0)
+local function healthLine(model)
+	return "Máu: " .. math.ceil(model:GetAttribute("Health") or 0) .. " / " .. math.ceil(model:GetAttribute("MaxHealth") or 0)
 end
 
 local function setUpgrade(index, label, cost, branch)
@@ -4512,7 +5215,7 @@ local function describeBuilding()
 	local mine = owner == player.UserId or owner == 0
 
 	infoTitle.Text = config.icon .. " " .. config.displayName .. (maxLevel > 1 and " · cấp " .. level or "")
-	local lines = { healthLine() }
+	local lines = { healthLine(selected) }
 	for _, entry in ipairs(BUILDING_STATS) do
 		local key, name, format = entry[1], entry[2], entry[3]
 		local now, after = stats[key], nextStats and nextStats[key]
@@ -4546,43 +5249,77 @@ local function describeBuilding()
 	sellButton.Text = "Bán +" .. math.floor((selected:GetAttribute("Invested") or 0) * GameConfig.SELL_REFUND * ratio)
 end
 
-local function describeUnit()
-	local config = UnitConfig.Types[selected:GetAttribute("UnitType")]
-	infoTitle.Text = config.icon .. " " .. config.displayName
-	infoBody.Text = table.concat({
-		healthLine(),
-		"Sát thương gốc: " .. config.damage,
-		"Tầm đánh: " .. config.range,
-		config.description or "Vòng sáng là phạm vi của Ban Phước.",
-	}, "\n")
-	upgradeButtons[1].Visible = true
-	upgradeButtons[1].Text = "Di chuyển"
-	upgradeButtons[1].BackgroundColor3 = Colors.Accent
-	sellButton.Visible = config.cost ~= nil
-	sellButton.Text = "Cho giải ngũ"
+local function describeSquad()
+	local dismissable = 0
+	for _, model in ipairs(squad) do
+		if UnitConfig.Types[model:GetAttribute("UnitType")].cost then
+			dismissable = dismissable + 1
+		end
+	end
+	if #squad == 1 then
+		local config = UnitConfig.Types[squad[1]:GetAttribute("UnitType")]
+		infoTitle.Text = config.icon .. " " .. config.displayName
+		infoBody.Text = table.concat({
+			healthLine(squad[1]),
+			"Sát thương gốc: " .. config.damage,
+			"Tầm đánh: " .. config.range,
+			config.description or "Vòng sáng là phạm vi của Ban Phước.",
+		}, "\n")
+	else
+		-- Đếm theo loại, đúng thứ tự cửa hàng.
+		local counts = {}
+		for _, model in ipairs(squad) do
+			local name = model:GetAttribute("UnitType")
+			counts[name] = (counts[name] or 0) + 1
+		end
+		local lines = {}
+		if counts.Commander then
+			table.insert(lines, "👑 Chỉ Huy")
+		end
+		for _, name in ipairs(UnitConfig.Order) do
+			if counts[name] then
+				table.insert(lines, counts[name] .. " × " .. UnitConfig.Types[name].displayName)
+			end
+		end
+		infoTitle.Text = "⚔️ Đã chọn " .. #squad .. " quân"
+		infoBody.Text = table.concat(lines, "\n")
+	end
+	for index, text in ipairs({ "Di chuyển", "Xoay hướng" }) do
+		upgradeButtons[index].Visible = true
+		upgradeButtons[index].Text = text
+		upgradeButtons[index].BackgroundColor3 = Colors.Accent
+	end
+	sellButton.Visible = dismissable > 0
+	sellButton.Text = confirmDismiss and "Bấm lần nữa để giải ngũ " .. dismissable .. " lính"
+		or (#squad > 1 and "Cho giải ngũ " .. dismissable .. " lính" or "Cho giải ngũ")
 end
 
-local function refreshInfo()
-	info.Visible = selected ~= nil
+function refreshInfo()
+	info.Visible = selected ~= nil or #squad > 0
 	upgradeButtons[1].Visible = false
 	upgradeButtons[2].Visible = false
 	table.clear(choices)
-	if selected and selected:GetAttribute("UnitType") then
-		describeUnit()
+	if #squad > 0 then
+		describeSquad()
 	elseif selected then
 		describeBuilding()
 	end
 end
 
 local selectionConnection = nil
-ClientBus.SelectionChanged:Connect(function(model)
+ClientBus.SelectionChanged:Connect(function(model, units)
 	if selectionConnection then
 		selectionConnection:Disconnect()
 		selectionConnection = nil
 	end
 	selected = model
-	if model then
-		selectionConnection = model.AttributeChanged:Connect(refreshInfo)
+	squad = units
+	confirmDismiss = false
+	local watched = model or (#units == 1 and units[1])
+	if watched then
+		selectionConnection = watched.AttributeChanged:Connect(function()
+			refreshInfo()
+		end)
 	end
 	refreshInfo()
 end)
@@ -4601,10 +5338,17 @@ end
 gold:GetPropertyChangedSignal("Value"):Connect(refreshCards)
 keep:GetAttributeChangedSignal("Level"):Connect(refreshCards)
 
+-- Nhắc cách điều khiển khi đang chọn lính.
+local function refreshHint()
+	hint.Text = #squad > 0 and "Chuột phải: tới đây · giữ chuột phải rồi kéo: chọn hướng nhìn · R: xoay 45° · X: bỏ chọn" or ""
+end
+ClientBus.SelectionChanged:Connect(refreshHint)
+
 local ORDER_HINTS = {
 	Commander = "Chọn nơi chỉ huy sẽ tới",
 	Rally = "Chọn nơi tập hợp toàn quân",
 	Unit = "Chọn vị trí đóng quân mới",
+	Face = "Chọn hướng cho lính quay mặt về",
 }
 
 ClientBus.ModeChanged:Connect(function(mode, name)
@@ -4618,11 +5362,11 @@ ClientBus.ModeChanged:Connect(function(mode, name)
 		hint.Text = BuildingConfig.Types[name].description .. "  (R: xoay · X: hủy · giữ chuột: xây liên tiếp)"
 	elseif mode == "Recruit" then
 		local config = UnitConfig.Types[name]
-		hint.Text = "Sát thương " .. config.damage .. " · Máu " .. config.health .. " · " .. config.description .. "  (X: hủy)"
+		hint.Text = "Sát thương " .. config.damage .. " · Máu " .. config.health .. " · " .. config.description .. "  (R: xoay hướng · X: hủy)"
 	elseif mode == "Order" then
 		hint.Text = ORDER_HINTS[name] .. "  (X: hủy)"
 	else
-		hint.Text = ""
+		refreshHint()
 	end
 end)
 
@@ -4676,15 +5420,17 @@ end
 </Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX58"><Properties>
+<Item class="StarterPlayer" referent="RBX59"><Properties>
 <string name="Name">StarterPlayer</string>
+<bool name="EnableMouseLockOption">false</bool>
 </Properties>
-<Item class="StarterPlayerScripts" referent="RBX59"><Properties>
+<Item class="StarterPlayerScripts" referent="RBX60"><Properties>
 <string name="Name">StarterPlayerScripts</string>
 </Properties>
-<Item class="LocalScript" referent="RBX60"><Properties>
+<Item class="LocalScript" referent="RBX61"><Properties>
 <string name="Name">BuildController</string>
 <ProtectedString name="Source"><![CDATA[-- Đặt công trình theo lưới và đặt lính với bóng mờ (xanh = được, đỏ = không), chọn và điều quân.
+-- Chọn quân: bấm một lính, hoặc giữ chuột trái kéo khung. Chuột phải: điều quân; giữ và kéo để chọn hướng nhìn.
 -- Đây chỉ là bản xem trước: server luôn kiểm tra lại mọi yêu cầu.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4711,6 +5457,8 @@ local BAD = Color3.fromRGB(235, 70, 60)
 local GOLD = Color3.fromRGB(255, 215, 90)
 local RAY_LENGTH = 2000
 local UNIT_PICK_RADIUS = 2.4
+local BOX_THRESHOLD = 8 -- kéo quá số điểm ảnh này mới tính là kéo khung
+local FACING_THRESHOLD = 3 -- kéo chuột phải quá số studs này mới tính là chọn hướng
 
 local mode, modeName = "None", nil
 local rotation = 0
@@ -4718,7 +5466,12 @@ local ghost, ghostHighlight = nil, nil
 local pointer = nil -- vị trí chạm gần nhất trên thiết bị cảm ứng
 local holding = false
 local lastPlacedKey = nil
-local selected = nil
+local selected = nil -- công trình đang chọn
+local squad = {} -- các lính đang chọn
+local turn = 0 -- số nấc 45 độ người chơi xoay lính sắp đặt
+local dragStart = nil -- điểm màn hình bắt đầu kéo khung chọn
+local boxing = false
+local orderStart = nil -- điểm mặt đất lúc nhấn chuột phải
 
 local rangeRing = Instance.new("Part")
 rangeRing.Name = "RangeRing"
@@ -4735,6 +5488,86 @@ local selectionHighlight = Instance.new("Highlight")
 selectionHighlight.FillTransparency = 0.8
 selectionHighlight.FillColor = Color3.fromRGB(255, 255, 255)
 selectionHighlight.OutlineColor = Color3.fromRGB(255, 215, 90)
+
+-- Khung kéo chọn quân.
+local boxGui = Instance.new("ScreenGui")
+boxGui.Name = "SelectionBox"
+boxGui.ResetOnSpawn = false
+boxGui.IgnoreGuiInset = true
+boxGui.Enabled = false
+boxGui.Parent = player:WaitForChild("PlayerGui")
+local boxFrame = Instance.new("Frame")
+boxFrame.BackgroundColor3 = Color3.fromRGB(90, 170, 255)
+boxFrame.BackgroundTransparency = 0.8
+boxFrame.BorderSizePixel = 0
+boxFrame.Parent = boxGui
+local boxStroke = Instance.new("UIStroke")
+boxStroke.Color = Color3.fromRGB(170, 215, 255)
+boxStroke.Thickness = 2
+boxStroke.Parent = boxFrame
+
+-- Mũi tên trên mặt đất chỉ hướng lính sẽ nhìn: một thân và hai cánh.
+local arrowParts = {}
+for index = 1, 3 do
+	local part = Instance.new("Part")
+	part.Name = "FacingArrow"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Transparency = 0.25
+	part.Size = Vector3.new(0.5, 0.15, index == 1 and 5 or 2.2)
+	arrowParts[index] = part
+end
+
+local function showArrow(position, facing, color)
+	local base = CFrame.lookAt(Vector3.new(position.X, 0.35, position.Z), Vector3.new(position.X + facing.X, 0.35, position.Z + facing.Z))
+	arrowParts[1].CFrame = base * CFrame.new(0, 0, -4.5)
+	for side = -1, 1, 2 do
+		arrowParts[side == 1 and 2 or 3].CFrame = base * CFrame.new(side * 0.7, 0, -6.4) * CFrame.Angles(0, side * 0.7, 0)
+	end
+	for _, part in ipairs(arrowParts) do
+		part.Color = color
+		part.Parent = workspace
+	end
+end
+
+local function hideArrow()
+	for _, part in ipairs(arrowParts) do
+		part.Parent = nil
+	end
+end
+
+-- Vòng sáng dưới chân từng lính đang chọn (dùng lại để khỏi tạo mới liên tục).
+local squadRings = {}
+local function updateSquadRings()
+	for index, model in ipairs(squad) do
+		local ring = squadRings[index]
+		if not ring then
+			ring = Instance.new("Part")
+			ring.Name = "SquadRing"
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.15, 4, 4)
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.CanTouch = false
+			ring.CastShadow = false
+			ring.Material = Enum.Material.Neon
+			ring.Color = Color3.fromRGB(120, 235, 130)
+			ring.Transparency = 0.45
+			squadRings[index] = ring
+		end
+		local position = model.PrimaryPart.Position
+		ring.CFrame = CFrame.new(position.X, 0.2, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Parent = workspace
+	end
+	for index = #squad + 1, #squadRings do
+		squadRings[index].Parent = nil
+	end
+end
 
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
@@ -4815,6 +5648,37 @@ local function unitUnderPointer()
 	return best
 end
 
+-- Hướng (nằm ngang, dài 1) từ điểm này tới điểm kia; nil nếu quá gần.
+local function flatDirection(from, to, minimum)
+	local dx, dz = to.X - from.X, to.Z - from.Z
+	local length = math.sqrt(dx * dx + dz * dz)
+	if length < (minimum or 0.5) then
+		return nil
+	end
+	return Vector3.new(dx / length, 0, dz / length)
+end
+
+local function rotated(facing, steps)
+	return CFrame.Angles(0, -steps * math.pi / 4, 0) * facing
+end
+
+-- Quân của mình nằm trong khung kéo trên màn hình.
+local function unitsInBox(from, to)
+	local camera = workspace.CurrentCamera
+	local left, right = math.min(from.X, to.X), math.max(from.X, to.X)
+	local top, bottom = math.min(from.Y, to.Y), math.max(from.Y, to.Y)
+	local found = {}
+	for _, model in ipairs(alliesFolder:GetChildren()) do
+		if model:GetAttribute("OwnerId") == player.UserId and model.PrimaryPart then
+			local point, visible = camera:WorldToViewportPoint(model.PrimaryPart.Position + Vector3.new(0, 2.5, 0))
+			if visible and point.X >= left and point.X <= right and point.Y >= top and point.Y <= bottom then
+				table.insert(found, model)
+			end
+		end
+	end
+	return found
+end
+
 local function showRing(position, radius, color)
 	rangeRing.Size = Vector3.new(0.2, radius * 2, radius * 2)
 	rangeRing.CFrame = CFrame.new(position.X, 0.25, position.Z) * CFrame.Angles(0, 0, math.rad(90))
@@ -4858,17 +5722,109 @@ local function canRecruit(point)
 	local level = keep:GetAttribute("Level") or 1
 	return canStand(point) and currentGold() >= config.cost
 		and (not config.elite or level >= GameConfig.ELITE_CASTLE_LEVEL)
-		and (player:GetAttribute("ArmyCount") or 0) < GameConfig.Castle[level].armyCap
+		and (player:GetAttribute("ArmyCount") or 0) < (GameState:GetAttribute("ArmyCap") or 0)
+end
+
+-- Chọn một công trình, hoặc một nhóm lính; hai loại không chọn cùng lúc.
+local function select(model, units)
+	selected = model
+	squad = units or {}
+	selectionHighlight.Adornee = model
+	selectionHighlight.Parent = model and workspace or nil
+	ClientBus.SelectionChanged:Fire(model, squad)
 end
 
 local function selectModel(model)
-	if selected == model then
+	if selected ~= model or #squad > 0 then
+		select(model)
+	end
+end
+
+-- Bỏ lính đã ngã hoặc đã giải ngũ khỏi nhóm đang chọn.
+local function pruneSquad()
+	for _, model in ipairs(squad) do
+		if not model.Parent then
+			local alive = {}
+			for _, other in ipairs(squad) do
+				if other.Parent then
+					table.insert(alive, other)
+				end
+			end
+			select(nil, alive)
+			if #alive == 0 and mode == "Order" and (modeName == "Unit" or modeName == "Face") then
+				ClientBus.OrderRequested:Fire(modeName) -- hủy lệnh đang chờ
+			end
+			return
+		end
+	end
+end
+
+local function squadCenter()
+	if #squad == 0 then
+		return nil
+	end
+	local sum = Vector3.new(0, 0, 0)
+	for _, model in ipairs(squad) do
+		sum = sum + model:GetPivot().Position
+	end
+	return sum * (1 / #squad)
+end
+
+-- Xoay cả nhóm đang chọn thêm 45 độ.
+local function turnSquad()
+	local look = squad[1]:GetPivot().LookVector
+	Remotes.FaceUnits:FireServer(squad, rotated(Vector3.new(look.X, 0, look.Z), 1))
+end
+
+local function shiftHeld()
+	return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+end
+
+-- Giữ Shift thì thêm vào nhóm cũ.
+local function selectUnits(units)
+	if shiftHeld() then
+		local merged = table.clone(squad)
+		for _, model in ipairs(units) do
+			if not table.find(merged, model) then
+				table.insert(merged, model)
+			end
+		end
+		units = merged
+	end
+	select(nil, units)
+end
+
+-- Thả chuột trái: kéo đủ xa thì chọn theo khung, không thì chọn thứ nằm dưới con trỏ.
+local function finishSelection()
+	local from = dragStart
+	dragStart = nil
+	boxGui.Enabled = false
+	if boxing then
+		boxing = false
+		selectUnits(unitsInBox(from, UserInputService:GetMouseLocation()))
 		return
 	end
-	selected = model
-	selectionHighlight.Adornee = model
-	selectionHighlight.Parent = model and workspace or nil
-	ClientBus.SelectionChanged:Fire(model)
+	local unit = unitUnderPointer()
+	if unit then
+		selectUnits({ unit })
+	else
+		selectModel(buildingUnderPointer())
+	end
+end
+
+local function updateBox()
+	if not dragStart then
+		return
+	end
+	local now = UserInputService:GetMouseLocation()
+	if not boxing and math.abs(now.X - dragStart.X) + math.abs(now.Y - dragStart.Y) > BOX_THRESHOLD then
+		boxing = true
+		boxGui.Enabled = true
+	end
+	if boxing then
+		boxFrame.Position = UDim2.fromOffset(math.min(now.X, dragStart.X), math.min(now.Y, dragStart.Y))
+		boxFrame.Size = UDim2.fromOffset(math.abs(now.X - dragStart.X), math.abs(now.Y - dragStart.Y))
+	end
 end
 
 local function createGhost(prefab)
@@ -4892,7 +5848,12 @@ local function setMode(newMode, name)
 	lastPlacedKey = nil
 	holding = false
 	pointer = nil
+	turn = 0
+	dragStart, orderStart = nil, nil
+	boxing = false
+	boxGui.Enabled = false
 	rangeRing.Parent = nil
+	hideArrow()
 	if ghost then
 		ghost:Destroy()
 		ghost, ghostHighlight = nil, nil
@@ -4900,6 +5861,12 @@ local function setMode(newMode, name)
 	if newMode == "Build" then
 		selectModel(nil)
 		createGhost(Assets:WaitForChild("Buildings"):WaitForChild(name))
+		for _, side in ipairs({ "ArmN", "ArmS" }) do -- bóng tường chỉ vẽ một hàng thẳng
+			local arm = ghost:FindFirstChild(side)
+			if arm then
+				arm:Destroy()
+			end
+		end
 	elseif newMode == "Recruit" then
 		selectModel(nil)
 		createGhost(Assets:WaitForChild("Units"):WaitForChild("Ally_" .. name))
@@ -4940,7 +5907,7 @@ local function tryRecruit()
 	if holding and not canRecruit(point) then
 		return
 	end
-	Remotes.BuyUnit:FireServer(modeName, point)
+	Remotes.BuyUnit:FireServer(modeName, point, rotated(GridUtil.CampFacing(point), turn))
 end
 
 local function ownCommander()
@@ -4957,12 +5924,20 @@ local function giveOrder(point)
 		Remotes.RallyArmy:FireServer(point)
 		return
 	end
-	local model = selected
-	if modeName == "Commander" then
-		model = ownCommander()
+	if modeName == "Face" then
+		local center = squadCenter()
+		local facing = center and flatDirection(center, point)
+		if facing then
+			Remotes.FaceUnits:FireServer(squad, facing)
+		end
+		return
 	end
-	if model then
-		Remotes.MoveUnit:FireServer(model, point)
+	local units = squad
+	if modeName == "Commander" then
+		units = { ownCommander() }
+	end
+	if #units > 0 then
+		Remotes.MoveUnits:FireServer(units, point)
 	else
 		ClientBus.Notify:Fire("Chỉ huy đang hồi sinh", true)
 	end
@@ -4982,7 +5957,8 @@ local function primaryAction()
 			setMode("None")
 		end
 	else
-		selectModel(unitUnderPointer() or buildingUnderPointer())
+		dragStart = pointer or UserInputService:GetMouseLocation()
+		boxing = false
 	end
 end
 
@@ -5014,11 +5990,20 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		pointer = nil
 		primaryAction()
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 and mode == "None" and #squad > 0 then
+		pointer = nil
+		orderStart = groundPoint()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.X then
 		setMode("None")
 		selectModel(nil)
 	elseif input.KeyCode == Enum.KeyCode.R then
-		rotation = (rotation + 1) % 4
+		if mode == "Recruit" then
+			turn = (turn + 1) % 8
+		elseif #squad > 0 then
+			turnSquad()
+		else
+			rotation = (rotation + 1) % 4
+		end
 	elseif input.KeyCode == Enum.KeyCode.C then
 		ClientBus.OrderRequested:Fire("Commander")
 	elseif input.KeyCode == Enum.KeyCode.T then
@@ -5029,6 +6014,17 @@ end)
 UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		holding = false
+		if dragStart then
+			finishSelection()
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 and orderStart then
+		local start = orderStart
+		orderStart = nil
+		hideArrow()
+		local point = groundPoint()
+		if #squad > 0 then
+			Remotes.MoveUnits:FireServer(squad, start, point and flatDirection(start, point, FACING_THRESHOLD))
+		end
 	end
 end)
 
@@ -5038,6 +6034,9 @@ UserInputService.TouchTapInWorld:Connect(function(position, processed)
 	end
 	pointer = position
 	primaryAction()
+	if dragStart then
+		finishSelection()
+	end
 	holding = false
 end)
 
@@ -5084,7 +6083,9 @@ local function updateUnitGhost()
 	local color = canRecruit(point) and GOOD or BAD
 	local position = Vector3.new(point.X, 0, point.Z)
 	if position.Magnitude > 1 then
-		ghost:PivotTo(CFrame.lookAt(position, position * 2)) -- quay mặt ra ngoài thành
+		local facing = rotated(GridUtil.CampFacing(position), turn)
+		ghost:PivotTo(CFrame.lookAt(position, position + facing))
+		showArrow(position, facing, GOLD)
 	end
 	ghost.Parent = workspace
 	ghostHighlight.FillColor = color
@@ -5100,14 +6101,19 @@ end
 
 -- Bán kính cần vẽ quanh mục đang chọn: tầm bắn, hoặc phạm vi Ban Phước của chỉ huy.
 local function selectedRange()
-	local unitType = selected:GetAttribute("UnitType")
+	if selected then
+		local levels = BuildingConfig.Types[selected:GetAttribute("Type")].levels
+		return (levels[selected:GetAttribute("Level")] or levels[1]).range
+	end
+	if #squad ~= 1 then
+		return nil
+	end
+	local unitType = squad[1]:GetAttribute("UnitType")
 	if unitType == "Commander" then
 		return GameConfig.Skills.Blessing.radius
-	elseif unitType then
-		local config = UnitConfig.Types[unitType]
-		return config.ranged and config.range
 	end
-	return BuildingConfig.Types[selected:GetAttribute("Type")].levels[1].range
+	local config = UnitConfig.Types[unitType]
+	return config.ranged and config.range
 end
 
 -- Model bị thay khi nâng từ gỗ lên đá: chọn lại model mới cùng mã công trình.
@@ -5130,9 +6136,14 @@ RunService.RenderStepped:Connect(function()
 	end
 	if selected and not selected.Parent then
 		selectModel(findReplacement(selected))
-		if not selected and mode == "Order" and modeName == "Unit" then
-			setMode("None")
-		end
+	end
+	pruneSquad()
+	updateSquadRings()
+	updateBox()
+	if orderStart then
+		local point = groundPoint()
+		local facing = point and flatDirection(orderStart, point, FACING_THRESHOLD)
+		showArrow(orderStart, facing or GridUtil.CampFacing(orderStart), facing and GOOD or GOLD)
 	end
 
 	if mode == "Build" then
@@ -5142,12 +6153,21 @@ RunService.RenderStepped:Connect(function()
 	elseif mode == "Order" then
 		local point = groundPoint()
 		if point then
-			showRing(point, modeName == "Rally" and 8 or 3, canStand(point) and GOOD or BAD)
+			if modeName == "Face" then
+				local center = squadCenter()
+				local facing = center and flatDirection(center, point)
+				if facing then
+					showArrow(center, facing, GOOD)
+				end
+			else
+				showRing(point, modeName == "Rally" and 8 or 3, canStand(point) and GOOD or BAD)
+			end
 		end
 	else
-		local range = selected and selectedRange()
+		local range = selectedRange()
 		if range then
-			showRing(selected:GetPivot().Position, range * GameConfig.RANGE_UNIT, GOLD)
+			local model = selected or squad[1]
+			showRing(model:GetPivot().Position, range * GameConfig.RANGE_UNIT, GOLD)
 		else
 			rangeRing.Parent = nil
 		end
@@ -5156,7 +6176,7 @@ end)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX61"><Properties>
+<Item class="LocalScript" referent="RBX62"><Properties>
 <string name="Name">CameraController</string>
 <ProtectedString name="Source"><![CDATA[-- Camera chỉ huy nhìn từ trên xuống. Phím V chuyển qua lại với camera nhân vật thông thường.
 -- WASD/mũi tên: di chuyển, Q/E: xoay, lăn chuột: thu phóng, H: về Lâu Đài. Cảm ứng: kéo để di chuyển, chụm để thu phóng.
@@ -5166,6 +6186,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local ClientBus = require(ReplicatedStorage.Shared.ClientBus)
 
 local LIMIT = GameConfig.MAP_HALF_CELLS * GameConfig.GRID_SIZE
 local MIN_ZOOM, MAX_ZOOM = 35, 190
@@ -5177,6 +6198,7 @@ local focus = Vector3.new(0, 0, 0)
 local DEFAULT_ZOOM = 110
 local zoom, targetZoom = DEFAULT_ZOOM, DEFAULT_ZOOM
 local yaw, targetYaw = 0, 0
+local shake = 0 -- độ rung còn lại, giảm dần về 0
 
 local MOVE_KEYS = {
 	{ Enum.KeyCode.W, 0, -1 }, { Enum.KeyCode.Up, 0, -1 },
@@ -5227,7 +6249,12 @@ local function update(dt)
 	local camera = workspace.CurrentCamera
 	local offset = CFrame.Angles(0, yaw, 0) * Vector3.new(0, math.sin(PITCH) * zoom, math.cos(PITCH) * zoom)
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(focus + offset, focus)
+	shake = shake * math.exp(-7 * dt)
+	local jitter = Vector3.new(0, 0, 0)
+	if shake > 0.02 then
+		jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * shake
+	end
+	camera.CFrame = CFrame.lookAt(focus + offset + jitter, focus + jitter)
 	camera.Focus = CFrame.new(focus)
 end
 
@@ -5281,6 +6308,12 @@ UserInputService.InputChanged:Connect(function(input, processed)
 	end
 end)
 
+-- Va chạm mạnh ở gần tâm nhìn thì rung nhiều hơn.
+ClientBus.Shake:Connect(function(strength, position)
+	local distance = (position - focus).Magnitude
+	shake = math.max(shake, strength * math.clamp(1 - distance / 160, 0, 1))
+end)
+
 local lastTranslation = nil
 UserInputService.TouchPan:Connect(function(_, translation, _, state, processed)
 	if not enabled or processed then
@@ -5314,7 +6347,7 @@ setEnabled(true)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX62"><Properties>
+<Item class="LocalScript" referent="RBX63"><Properties>
 <string name="Name">EffectController</string>
 <ProtectedString name="Source"><![CDATA[-- Hiệu ứng hình ảnh và âm thanh theo sự kiện từ server (Remotes.Effect).
 local Debris = game:GetService("Debris")
@@ -5322,6 +6355,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local ClientBus = require(ReplicatedStorage.Shared.ClientBus)
 local SoundConfig = require(ReplicatedStorage.Configs.SoundConfig)
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -5358,25 +6392,27 @@ end
 
 local lastPlayed = {}
 local function playSound(name, position)
-	local config = SoundConfig[name]
+	local config = SoundConfig.Effects[name]
 	local now = os.clock()
-	if not config or now - (lastPlayed[name] or -1) < SOUND_GAP then
+	if not config or now - (lastPlayed[name] or -1) < (config.gap or SOUND_GAP) then
 		return
 	end
 	lastPlayed[name] = now
 	local sound = Instance.new("Sound")
-	sound.SoundId = config.id
+	sound.SoundId = config.ids[math.random(1, #config.ids)]
 	sound.Volume = config.volume
-	sound.PlaybackSpeed = config.speed or 1
+	-- Lệch cao độ một chút để nhiều đòn đánh liên tiếp không nghe như máy.
+	sound.PlaybackSpeed = (config.speed or 1) * (0.94 + math.random() * 0.12)
+	local length = config.length or 8
 	if position then
-		sound.RollOffMaxDistance = 300
-		sound.RollOffMinDistance = 60
+		sound.RollOffMinDistance = 70
+		sound.RollOffMaxDistance = config.range or 300
 		local holder = newHolder(position)
 		sound.Parent = holder
-		Debris:AddItem(holder, 4)
+		Debris:AddItem(holder, length)
 	else
 		sound.Parent = SoundService
-		Debris:AddItem(sound, 8)
+		Debris:AddItem(sound, length)
 	end
 	sound:Play()
 end
@@ -5423,10 +6459,43 @@ local function launch(part, from, to, speed, arc, onArrive)
 	})
 end
 
+-- Vệt mờ phía sau vật đang bay.
+local function addTrail(part, width, color, lifetime)
+	local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
+	top.Position = Vector3.new(0, width / 2, 0)
+	bottom.Position = Vector3.new(0, -width / 2, 0)
+	top.Parent = part
+	bottom.Parent = part
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Color = ColorSequence.new(color)
+	trail.Transparency = NumberSequence.new(0.45, 1)
+	trail.Lifetime = lifetime
+	trail.FaceCamera = true
+	trail.Parent = part
+end
+
 local function launchArrow(from, to, speed, arc)
-	local arrow = newPart(Vector3.new(0.25, 0.25, 2.8), CFrame.lookAt(from, to),
-		Color3.fromRGB(110, 78, 50), Enum.Material.Wood)
-	launch(arrow, from, to, speed, arc, nil)
+	local arrow = newPart(Vector3.new(0.2, 0.2, 2.8), CFrame.lookAt(from, to),
+		Color3.fromRGB(150, 108, 70), Enum.Material.Wood)
+	addTrail(arrow, 0.3, Color3.fromRGB(255, 250, 235), 0.16)
+	launch(arrow, from, to, speed, arc, function()
+		burst(to, { color = Color3.fromRGB(210, 196, 170), count = 3, size = 0.7, speed = 5, lifetime = 0.3 })
+		playSound("ArrowHit", to)
+	end)
+end
+
+-- Mảnh vỡ văng ra quanh điểm va chạm.
+local function debris(position, count, color, spread, size)
+	for _ = 1, count do
+		local angle, distance = math.random() * math.pi * 2, spread * (0.4 + math.random() * 0.6)
+		local scale = size * (0.5 + math.random() * 0.8)
+		local start = position + Vector3.new(0, 1, 0)
+		local chunk = newPart(Vector3.new(scale, scale, scale), CFrame.new(start), color, Enum.Material.Slate)
+		launch(chunk, start, position + Vector3.new(math.cos(angle) * distance, 0.2, math.sin(angle) * distance),
+			distance / (0.4 + math.random() * 0.3), 2 + math.random() * 4, nil)
+	end
 end
 
 local function pointOnArc(projectile, alpha)
@@ -5455,13 +6524,66 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
--- Xoay cung trên tháp về phía mục tiêu.
+-- Xoay cung thủ hoặc máy bắn đá trên tháp về phía mục tiêu.
 local function aimTower(data)
-	local turret = data.tower and data.tower:FindFirstChild("Turret")
-	if turret then
-		turret.CFrame = CFrame.lookAt(turret.Position, data.to)
+	local shooter = data.tower and data.tower:FindFirstChild("Shooter")
+	local turret = shooter and shooter.PrimaryPart
+	if not turret then
+		return nil
+	end
+	local position = turret.Position
+	local goal = Vector3.new(data.to.X, position.Y, data.to.Z)
+	if (goal - position).Magnitude > 0.5 then
+		shooter:PivotTo(CFrame.lookAt(position, goal))
+	end
+	return shooter
+end
+
+-- Cần ném của máy bắn đá: quật lên thật nhanh rồi kéo về chậm.
+local SWING_UP, SWING_HOLD, SWING_BACK = 0.16, 0.5, 2
+local arms = {} -- [cần ném] = { turret, rest, time }
+
+local function swingArm(shooter)
+	local arm = shooter:FindFirstChild("Arm")
+	if not arm then
+		return
+	end
+	local entry = arms[arm]
+	if not entry then
+		entry = { turret = shooter.PrimaryPart, rest = shooter.PrimaryPart.CFrame:Inverse() * arm:GetPivot() }
+		arms[arm] = entry
+	end
+	entry.time = 0
+	local ammo = arm:FindFirstChild("Ammo")
+	if ammo then
+		ammo.Transparency = 1
 	end
 end
+
+RunService.RenderStepped:Connect(function(dt)
+	for arm, entry in pairs(arms) do
+		entry.time = entry.time + dt
+		local time, angle = entry.time, 0
+		if time < SWING_UP then
+			angle = -1.8 * time / SWING_UP
+		elseif time < SWING_HOLD then
+			angle = -1.8
+		else
+			angle = -1.8 * math.clamp(1 - (time - SWING_HOLD) / (SWING_BACK - SWING_HOLD), 0, 1)
+		end
+		if arm.Parent and arm:IsDescendantOf(workspace) then
+			local pivot = CFrame.new(entry.rest.Position)
+			arm:PivotTo(entry.turret.CFrame * pivot * CFrame.Angles(angle, 0, 0) * pivot:Inverse() * entry.rest)
+		end
+		if time >= SWING_BACK then
+			local ammo = arm:FindFirstChild("Ammo")
+			if ammo then
+				ammo.Transparency = 0
+			end
+			arms[arm] = nil
+		end
+	end
+end)
 
 ---------------------------------------------------------------- Từng loại hiệu ứng
 
@@ -5474,11 +6596,45 @@ function handlers.Arrow(data)
 	playSound("Arrow", data.from)
 end
 
+-- Đá bay vòng cầu, khói bụi kéo theo, chạm đất thì vỡ tung.
+function handlers.Stone(data)
+	local shooter = aimTower(data)
+	if shooter then
+		swingArm(shooter)
+	end
+	playSound("CatapultFire", data.from)
+	local distance = (data.to - data.from).Magnitude
+	local stone = newPart(Vector3.new(2, 2, 2), CFrame.new(data.from), Color3.fromRGB(120, 122, 128), Enum.Material.Slate)
+	stone.Shape = Enum.PartType.Ball
+	addTrail(stone, 1.6, Color3.fromRGB(200, 196, 188), 0.35)
+	launch(stone, data.from, data.to, distance / data.time, distance * 0.28, function()
+		shockwave(data.to, data.radius, Color3.fromRGB(230, 200, 150), 0.4)
+		burst(data.to + Vector3.new(0, 1, 0), { color = Color3.fromRGB(168, 148, 118), count = 22, size = 4, speed = 16, lifetime = 0.9 })
+		debris(data.to, 8, Color3.fromRGB(122, 124, 130), data.radius, 0.8)
+		playSound("StoneHit", data.to)
+		ClientBus.Shake:Fire(1, data.to)
+	end)
+end
+
+-- Đòn cận chiến: mỗi loại vũ khí có tia lửa, bụi và tiếng riêng, nổ đúng lúc lưỡi chạm mục tiêu.
+local MELEE = {
+	Sword = { color = Color3.fromRGB(255, 226, 150), texture = SPARKLE, count = 7, size = 0.7, speed = 14, sound = "SwordHit" },
+	Spear = { color = Color3.fromRGB(235, 240, 255), texture = SPARKLE, count = 5, size = 0.6, speed = 10, sound = "SpearHit" },
+	Lance = { color = Color3.fromRGB(255, 240, 200), texture = SPARKLE, count = 9, size = 0.9, speed = 18, sound = "SpearHit", dust = true },
+	Pitchfork = { color = Color3.fromRGB(214, 196, 160), texture = SMOKE, count = 4, size = 0.9, speed = 7, sound = "SpearHit" },
+}
+
 function handlers.Melee(data)
-	burst(data.position + Vector3.new(0, 2.5, 0), {
-		texture = SPARKLE, color = Color3.fromRGB(255, 225, 170), count = 4, size = 0.6, lifetime = 0.3,
-	})
-	playSound("Melee", data.position)
+	local style = MELEE[data.weapon] or MELEE.Sword
+	playSound("Swing", data.from)
+	task.delay(0.2, function()
+		local contact = data.from:Lerp(data.position, 0.75) + Vector3.new(0, 3, 0)
+		burst(contact, { texture = style.texture, color = style.color, count = style.count, size = style.size, speed = style.speed, lifetime = 0.3 })
+		if style.dust then
+			burst(data.position + Vector3.new(0, 0.5, 0), { color = Color3.fromRGB(176, 156, 122), count = 6, size = 1.8, speed = 8, lifetime = 0.5 })
+		end
+		playSound(style.sound, data.position)
+	end)
 end
 
 -- Khiên đỡ được mũi tên.
@@ -5496,7 +6652,7 @@ end
 
 function handlers.Order(data)
 	shockwave(data.position, 4, GOLD, 0.6)
-	playSound("Sell", data.position)
+	playSound("Order")
 end
 
 -- Đức Tin: hào quang quanh chỉ huy và tia sáng trên lính, tháp trong suốt thời gian hiệu lực.
@@ -5508,7 +6664,7 @@ function handlers.Faith(data)
 		while os.clock() < finish do
 			local blessed = workspace.Allies:GetChildren()
 			for _, model in ipairs(workspace.Buildings:GetChildren()) do
-				if model:FindFirstChild("Turret") then
+				if model:FindFirstChild("Shooter") then
 					table.insert(blessed, model)
 				end
 			end
@@ -5536,19 +6692,45 @@ function handlers.Blessing(data)
 	playSound("Skill", data.position)
 end
 
-function handlers.Slam(data)
-	shockwave(data.position, data.radius, Color3.fromRGB(255, 150, 60))
-	playSound("Explosion", data.position)
+function handlers.RamHit(data)
+	task.delay(0.2, function()
+		shockwave(data.position, 4, Color3.fromRGB(255, 190, 110))
+		debris(data.position, 4, Color3.fromRGB(150, 110, 72), 5, 0.5)
+		playSound("RamHit", data.position)
+		ClientBus.Shake:Fire(0.5, data.position)
+	end)
+end
+
+function handlers.BossRoar(data)
+	shockwave(data.position, 22, Color3.fromRGB(255, 90, 60), 1)
+	playSound("BossRoar", data.position)
+end
+
+-- Khổng lồ đập đất: sóng xung kích, đất đá văng và rung màn hình.
+function handlers.BossSlam(data)
+	shockwave(data.position, data.radius, Color3.fromRGB(255, 130, 60), 0.45)
+	shockwave(data.position, data.radius * 0.6, Color3.fromRGB(255, 220, 150), 0.3)
+	burst(data.position + Vector3.new(0, 1, 0), { color = Color3.fromRGB(160, 138, 108), count = 30, size = 5, speed = 20, lifetime = 1 })
+	debris(data.position, 12, Color3.fromRGB(112, 92, 70), data.radius * 1.2, 1)
+	playSound("BossSlam", data.position)
+	ClientBus.Shake:Fire(2.5, data.position)
 end
 
 function handlers.Death(data)
+	local heavy = data.siege or data.boss
 	burst(data.position + Vector3.new(0, 2, 0), {
-		color = Color3.fromRGB(150, 140, 126),
-		count = data.siege and 30 or 8,
-		size = data.siege and 4 or 2,
+		color = Color3.fromRGB(186, 176, 160),
+		count = heavy and 34 or 10,
+		size = heavy and 5 or 2,
+		speed = heavy and 14 or 7,
 	})
-	if data.siege then
-		playSound("Collapse", data.position)
+	if data.boss then
+		shockwave(data.position, 18, GOLD, 0.8)
+		debris(data.position, 14, Color3.fromRGB(112, 92, 70), 14, 1)
+		playSound("BossDeath", data.position)
+		ClientBus.Shake:Fire(2.5, data.position)
+	else
+		playSound(data.siege and "Collapse" or "Death", data.position)
 	end
 end
 
@@ -5621,7 +6803,7 @@ end)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX63"><Properties>
+<Item class="LocalScript" referent="RBX64"><Properties>
 <string name="Name">UnitAnimator</string>
 <ProtectedString name="Source"><![CDATA[-- Hoạt ảnh phía client: làm mượt chuyển động của lính, bước đi, vung vũ khí, thanh máu, cửa cổng.
 -- Server chỉ dịch chuyển phần Root; mọi khớp (Motor6D.C0) được điều khiển cục bộ tại đây.
@@ -5634,7 +6816,8 @@ local enemies = workspace:WaitForChild("Enemies")
 local allies = workspace:WaitForChild("Allies")
 local buildings = workspace:WaitForChild("Buildings")
 
-local ATTACK_DURATION = 0.4
+local ATTACK_DURATION = 0.45
+local SLAM_DURATION = 0.9 -- khổng lồ: giơ chùy chậm, chạm đất khớp với server
 local GATE_OPEN_DISTANCE = 9
 local BAR_COLORS = {
 	Enemy = Color3.fromRGB(215, 70, 60),
@@ -5681,7 +6864,30 @@ local tracked = {}
 local LIMB_JOINTS = {
 	RightArmJoint = true, LeftArmJoint = true, RightLegJoint = true, LeftLegJoint = true,
 	RightBackLegJoint = true, LeftBackLegJoint = true, -- chân sau của ngựa
+	WeaponJoint = true,
 }
+
+-- Vệt sáng theo lưỡi vũ khí, chỉ bật lúc ra đòn.
+local function addTrail(model, team)
+	local base, tip = model:FindFirstChild("TrailBase"), model:FindFirstChild("TrailTip")
+	if not (base and tip) then
+		return nil
+	end
+	local from, to = Instance.new("Attachment"), Instance.new("Attachment")
+	from.Parent = base
+	to.Parent = tip
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = from
+	trail.Attachment1 = to
+	trail.Color = ColorSequence.new(team == "Enemy" and Color3.fromRGB(255, 170, 120) or Color3.fromRGB(225, 240, 255))
+	trail.Transparency = NumberSequence.new(0.25, 1)
+	trail.Lifetime = 0.18
+	trail.LightEmission = 0.6
+	trail.FaceCamera = true
+	trail.Enabled = false
+	trail.Parent = tip
+	return trail
+end
 
 local function track(model)
 	local root = model:WaitForChild("Root", 5)
@@ -5702,6 +6908,10 @@ local function track(model)
 		phase = math.random() * 6,
 		walk = 0,
 		attackAt = -10,
+		stance = 0, -- 0 = đứng nghỉ, 1 = thế chiến đấu
+		duration = config.slam and SLAM_DURATION or ATTACK_DURATION,
+		trail = addTrail(model, team),
+		nocked = model:FindFirstChild("Nocked"),
 		isRam = config.look.ram,
 		isRider = config.look.horse,
 		weapon = config.look.weapon,
@@ -5717,7 +6927,7 @@ local function track(model)
 	model:GetAttributeChangedSignal("AttackCount"):Connect(function()
 		unit.attackAt = os.clock()
 	end)
-	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.siege or typeName == "Commander") and 64 or 40)
+	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.boss and 150) or ((config.siege or typeName == "Commander") and 64 or 40))
 	tracked[model] = unit
 end
 
@@ -5740,6 +6950,22 @@ local function setJoint(unit, name, transform)
 	end
 end
 
+-- Nội suy mượt từ a tới b.
+local function ease(a, b, t)
+	t = math.clamp(t, 0, 1)
+	return a + (b - a) * t * t * (3 - 2 * t)
+end
+
+-- Nhát chém: vung lên, bổ xuống nhanh, thu về. Trả về góc tay và góc vũ khí.
+local function slash(t)
+	if t < 0.35 then
+		return ease(0.5, 2.6, t / 0.35), ease(-0.6, -0.8, t / 0.35)
+	elseif t < 0.6 then
+		return ease(2.6, 0.7, (t - 0.35) / 0.25), ease(-0.8, -2, (t - 0.35) / 0.25)
+	end
+	return ease(0.7, 0.5, (t - 0.6) / 0.4), ease(-2, -0.6, (t - 0.6) / 0.4)
+end
+
 local function animate(unit, dt, now)
 	local target = unit.root.CFrame
 	if (target.Position - unit.visual.Position).Magnitude > 20 then
@@ -5747,18 +6973,26 @@ local function animate(unit, dt, now)
 	end
 	unit.visual = unit.visual:Lerp(target, 1 - math.exp(-14 * dt))
 
-	local walking = unit.model:GetAttribute("State") == "Walk"
-	unit.walk = unit.walk + ((walking and 1 or 0) - unit.walk) * math.min(1, dt * 8)
+	local state = unit.model:GetAttribute("State")
+	unit.walk = unit.walk + ((state == "Walk" and 1 or 0) - unit.walk) * math.min(1, dt * 8)
 	unit.phase = unit.phase + dt * unit.speed * 1.1 / unit.scale
 	local swing = math.sin(unit.phase) * 0.7 * unit.walk
 	local bob = unit.isRam and 0 or math.abs(math.cos(unit.phase)) * 0.25 * unit.walk * unit.scale
 
 	-- attack chạy 0 -> 1 trong thời gian ra đòn.
-	local attack = math.clamp((now - unit.attackAt) / ATTACK_DURATION, 0, 1)
+	local attack = math.clamp((now - unit.attackAt) / unit.duration, 0, 1)
 	local strike = math.sin(attack * math.pi)
+	local fighting = state == "Attack" or attack < 1
+	unit.stance = unit.stance + ((fighting and 1 or 0) - unit.stance) * math.min(1, dt * 10)
+	local stance = unit.stance
+	if unit.trail then
+		unit.trail.Enabled = attack > 0.25 and attack < 0.7
+	end
 
 	local smoothing = target:Inverse() * unit.visual
-	unit.joints.BodyJoint.C0 = smoothing * unit.base.BodyJoint * CFrame.new(0, bob, 0)
+	-- Nhún người về trước theo đòn đánh cận chiến.
+	local lunge = unit.weapon ~= "Bow" and not unit.isRam and strike * 0.35 * unit.scale or 0
+	unit.joints.BodyJoint.C0 = smoothing * unit.base.BodyJoint * CFrame.new(0, bob, -lunge)
 	if unit.isRam then
 		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, -2.5 * strike))
 		return
@@ -5767,18 +7001,28 @@ local function animate(unit, dt, now)
 	setJoint(unit, "LeftLegJoint", CFrame.Angles(-swing, 0, 0))
 	setJoint(unit, "RightBackLegJoint", CFrame.Angles(swing, 0, 0))
 	setJoint(unit, "LeftBackLegJoint", CFrame.Angles(-swing, 0, 0))
-	local armSwing = unit.isRider and 0 or swing
+	local armSwing = (unit.isRider and 0 or swing) * (1 - stance)
 	if unit.weapon == "Bow" then
-		-- Nâng cả hai tay: tay trái dựng cung, tay phải kéo dây về sau.
-		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.5 + strike * 1.55, 0, 0))
-		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, 0.5 * strike) * CFrame.Angles(strike * 1.4, 0, 0))
-	elseif unit.weapon == "Sword" then
-		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.4, 0, 0))
-		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + strike * 2.1, 0, 0))
+		-- Tay trái đưa cung ra trước, tay phải kéo dây; cung luôn dựng đứng.
+		local draw = stance * math.clamp((now - unit.attackAt) / 0.9, 0, 1)
+		local lift = armSwing * 0.5 + stance * 1.5
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(lift, 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(-lift, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.new(-0.3 * stance, 0, 0.6 * draw) * CFrame.Angles(-armSwing * 0.5 + stance * 1.4, 0, 0))
+		if unit.nocked then
+			unit.nocked.Transparency = draw > 0.4 and 0 or 1
+		end
+	elseif unit.weapon == "Sword" or unit.weapon == "Club" then
+		local arm, blade = slash(attack)
+		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + ease(0.1, arm, stance), 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(ease(-0.3, blade, stance), 0, 0))
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(unit.weapon == "Club" and ease(armSwing, arm * 0.8, stance) or armSwing * 0.4, 0, 0))
 	else
-		-- Giáo và đinh ba: đâm thẳng về trước.
-		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.6, 0, 0))
-		setJoint(unit, "RightArmJoint", CFrame.new(0, 0.3 * strike, -1.6 * strike) * CFrame.Angles(0.15, 0, 0))
+		-- Giáo, thương, đinh ba: lúc nghỉ dựng đứng, vào trận hạ ngang rồi đâm thẳng.
+		local lift = stance * 0.75
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.6 + stance * 0.5, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, (0.4 * (1 - strike) - 1.5 * strike) * stance) * CFrame.Angles(lift, 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(-(math.pi / 2 + 0.75) * stance, 0, 0))
 	end
 end
 
@@ -5857,7 +7101,7 @@ end)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX64"><Properties>
+<Item class="LocalScript" referent="RBX65"><Properties>
 <string name="Name">WeatherController</string>
 <ProtectedString name="Source"><![CDATA[-- Ngày/đêm và thời tiết (nắng, nhiều mây, sương mù, mưa bão). Chỉ là hình ảnh và âm thanh phía client.
 local Debris = game:GetService("Debris")
@@ -5870,7 +7114,6 @@ local SoundConfig = require(ReplicatedStorage.Configs.SoundConfig)
 
 local GameState = ReplicatedStorage:WaitForChild("GameState")
 local TRANSITION = TweenInfo.new(4)
-local RAIN_HEIGHT = 55
 
 local function effect(className, props)
 	local instance = Instance.new(className)
@@ -5888,75 +7131,216 @@ local sunRays = effect("SunRaysEffect", { Intensity = 0.08, Spread = 0.7 })
 
 local rgb = Color3.fromRGB
 
--- Ánh sáng nền theo ngày và đêm. Đêm phải đủ sáng để phân biệt được quân ta và địch.
+-- Ánh sáng nền theo ngày và đêm. Đêm vẫn có sắc xanh nhưng đủ sáng để phân biệt quân ta và địch.
 local DAY = {
-	ClockTime = 14.3, Brightness = 2.6, Ambient = rgb(112, 112, 120), OutdoorAmbient = rgb(140, 142, 150),
-	haze = rgb(199, 214, 232), tint = rgb(255, 250, 240), rays = 0.08, exposure = 0,
+	ClockTime = 14, Brightness = 2.9, Ambient = rgb(128, 128, 134), OutdoorAmbient = rgb(158, 160, 166),
+	haze = rgb(199, 214, 232), tint = rgb(255, 252, 244), rays = 0.08, exposure = 0.15,
 }
 local NIGHT = {
-	ClockTime = 22.5, Brightness = 2.4, Ambient = rgb(120, 130, 170), OutdoorAmbient = rgb(140, 152, 200),
-	haze = rgb(52, 62, 98), tint = rgb(206, 218, 255), rays = 0, exposure = 0.7,
+	ClockTime = 22.5, Brightness = 3, Ambient = rgb(150, 160, 198), OutdoorAmbient = rgb(172, 184, 226),
+	haze = rgb(66, 78, 118), tint = rgb(222, 230, 255), rays = 0, exposure = 1.5,
 }
 
--- density: độ dày sương; dim: nhân độ sáng; gray: kéo màu trời về xám.
+-- density: độ dày sương; dim: nhân độ sáng; gray: kéo màu trời về xám; cover: lượng mây; wind: âm lượng gió.
 local WEATHER = {
-	Sunny = { density = 0.22, haze = 0.8, dim = 1, gray = 0 },
-	Clear = { density = 0.2, haze = 0.6, dim = 1, gray = 0 },
-	Cloudy = { density = 0.3, haze = 2, dim = 0.75, gray = 0.5 },
-	Fog = { density = 0.46, haze = 3, dim = 0.8, gray = 0.6 },
-	Storm = { density = 0.38, haze = 2.4, dim = 0.8, gray = 0.75, rain = true },
+	Sunny = { density = 0.2, haze = 0.6, dim = 1, gray = 0, cover = 0.45, wind = 0.3 },
+	Clear = { density = 0.18, haze = 0.5, dim = 1, gray = 0, cover = 0.3, wind = 0.3 },
+	Cloudy = { density = 0.26, haze = 1.6, dim = 0.85, gray = 0.4, cover = 0.8, wind = 0.6 },
+	Fog = { density = 0.4, haze = 2.6, dim = 0.9, gray = 0.5, cover = 0.7, wind = 0.5 },
+	Storm = { density = 0.3, haze = 1.8, dim = 0.85, gray = 0.6, cover = 0.95, wind = 1, rain = true },
 }
 
 ---------------------------------------------------------------- Mưa
 
-local cloud = Instance.new("Part")
-cloud.Name = "RainCloud"
-cloud.Size = Vector3.new(150, 1, 150)
-cloud.Transparency = 1
-cloud.Anchored = true
-cloud.CanCollide = false
-cloud.CanQuery = false
-cloud.CanTouch = false
-cloud.CastShadow = false
-local rain = Instance.new("ParticleEmitter")
-rain.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-rain.Color = ColorSequence.new(rgb(190, 208, 235))
-rain.Size = NumberSequence.new(0.35)
-rain.Squash = NumberSequence.new(3)
-rain.Transparency = NumberSequence.new(0.35)
-rain.Lifetime = NumberRange.new(0.5, 0.65)
-rain.Speed = NumberRange.new(95, 115)
-rain.Rate = 900
-rain.EmissionDirection = Enum.NormalId.Bottom
-rain.Orientation = Enum.ParticleOrientation.VelocityParallel
-rain.SpreadAngle = Vector2.new(4, 4)
-rain.Enabled = false
-rain.Parent = cloud
-cloud.Parent = workspace
+-- Camera nhìn từ trên xuống nên hạt ParticleEmitter gần như không thấy, lại bị Roblox giảm số lượng theo
+-- mức đồ họa. Vì vậy mưa là các vệt Part tái sử dụng, rơi xiên theo gió quanh điểm camera đang nhìn.
+local DROPS = 260
+local RIPPLES = 70
+local RIPPLE_TIME = 0.4
+local DROP_LENGTH = 7
+local FALL = Vector3.new(16, -95, 7) -- vận tốc rơi (studs/giây)
 
-RunService.RenderStepped:Connect(function()
-	if rain.Enabled then
-		local focus = workspace.CurrentCamera.Focus.Position
-		cloud.CFrame = CFrame.new(focus.X, RAIN_HEIGHT, focus.Z)
-	end
-end)
+local rainFolder = Instance.new("Folder")
+rainFolder.Name = "Rain"
 
-local function playThunder()
-	local config = SoundConfig.Thunder
-	local sound = Instance.new("Sound")
-	sound.SoundId = config.id
-	sound.Volume = config.volume
-	sound.PlaybackSpeed = config.speed
-	sound.Parent = SoundService
-	sound:Play()
-	Debris:AddItem(sound, 8)
+local function rainPart(name, transparency)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = rgb(205, 222, 248)
+	part.Transparency = transparency
+	part.Parent = rainFolder
+	return part
 end
 
--- Chớp sáng rồi mờ dần, tiếng sấm tới sau.
+-- Vị trí mỗi giọt: x, z tính theo điểm nhìn (-1..1), y là độ cao thật.
+local drops, dropParts, dropFrames = {}, {}, {}
+for i = 1, DROPS do
+	drops[i] = { x = math.random() * 2 - 1, z = math.random() * 2 - 1, y = math.random() * 50, speed = 0.85 + math.random() * 0.3 }
+	dropParts[i] = rainPart("Drop", 0.45 + math.random() * 0.25)
+	dropFrames[i] = CFrame.new(0, -100, 0)
+end
+
+local ripples = {}
+for i = 1, RIPPLES do
+	local part = rainPart("Ripple", 1)
+	part.Shape = Enum.PartType.Cylinder
+	ripples[i] = { part = part, age = RIPPLE_TIME }
+end
+local nextRipple = 1
+
+-- Hơi nước là là mặt đất.
+local mistSheet = Instance.new("Part")
+mistSheet.Name = "Mist"
+mistSheet.Size = Vector3.new(150, 1, 150)
+mistSheet.Transparency = 1
+mistSheet.Anchored = true
+mistSheet.CanCollide = false
+mistSheet.CanQuery = false
+mistSheet.CanTouch = false
+mistSheet.CastShadow = false
+mistSheet.Parent = rainFolder
+local mist = Instance.new("ParticleEmitter")
+mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
+mist.Color = ColorSequence.new(rgb(190, 202, 220))
+mist.Size = NumberSequence.new(6, 14)
+mist.Transparency = NumberSequence.new(0.93, 1)
+mist.Lifetime = NumberRange.new(2, 3.5)
+mist.Speed = NumberRange.new(0.5, 1.5)
+mist.Rate = 22
+mist.Acceleration = Vector3.new(2, 0, 1)
+mist.EmissionDirection = Enum.NormalId.Top
+mist.SpreadAngle = Vector2.new(30, 30)
+mist.Parent = mistSheet
+
+local raining = false
+local dropWidth = 0
+local FALL_ROTATION = CFrame.lookAt(Vector3.new(0, 0, 0), FALL)
+
+local function splash(x, z, width)
+	local ripple = ripples[nextRipple]
+	nextRipple = nextRipple % RIPPLES + 1
+	ripple.age = 0
+	ripple.width = width
+	ripple.part.CFrame = CFrame.new(x, 0.12, z) * CFrame.Angles(0, 0, math.pi / 2)
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	if not raining then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local focus = camera.Focus.Position
+	local distance = (camera.CFrame.Position - focus).Magnitude
+	local reach = math.clamp(distance * 0.95, 25, 130)
+	local top = math.clamp(distance * 0.5, 15, 60)
+	-- Camera càng xa thì vệt mưa càng to để luôn nhìn thấy.
+	local width = math.clamp(distance * 0.0016, 0.05, 0.3)
+	if math.abs(width - dropWidth) > dropWidth * 0.15 then
+		dropWidth = width
+		for _, part in ipairs(dropParts) do
+			part.Size = Vector3.new(width, width, math.clamp(distance * 0.07, 2.5, DROP_LENGTH))
+		end
+	end
+	for i, drop in ipairs(drops) do
+		drop.y = drop.y + FALL.Y * drop.speed * dt
+		if drop.y <= 0 then
+			if i % 2 == 0 then
+				splash(focus.X + drop.x * reach, focus.Z + drop.z * reach, width)
+			end
+			drop.x = math.random() * 2 - 1
+			drop.z = math.random() * 2 - 1
+			drop.y = top * (0.8 + math.random() * 0.4)
+		end
+		-- Lùi ngược gió theo độ cao còn lại, nên giọt rơi đúng vào điểm x, z.
+		local remain = drop.y / -FALL.Y
+		dropFrames[i] = CFrame.new(focus.X + drop.x * reach - FALL.X * remain, drop.y, focus.Z + drop.z * reach - FALL.Z * remain) * FALL_ROTATION
+	end
+	workspace:BulkMoveTo(dropParts, dropFrames, Enum.BulkMoveMode.FireCFrameChanged)
+	for _, ripple in ipairs(ripples) do
+		if ripple.age < RIPPLE_TIME then
+			ripple.age = ripple.age + dt
+			local progress = math.min(1, ripple.age / RIPPLE_TIME)
+			local size = ripple.width * (2 + progress * 9)
+			ripple.part.Size = Vector3.new(0.05, size, size)
+			ripple.part.Transparency = 0.5 + progress * 0.5
+		end
+	end
+	mistSheet.CFrame = CFrame.new(focus.X, -0.2, focus.Z)
+end)
+
+local clouds = Instance.new("Clouds")
+clouds.Cover = 0.45
+clouds.Density = 0.6
+clouds.Parent = workspace.Terrain
+
+local function playThunder()
+	local config = SoundConfig.Effects.Thunder
+	local sound = Instance.new("Sound")
+	sound.SoundId = config.ids[math.random(1, #config.ids)]
+	sound.Volume = config.volume
+	sound.Parent = SoundService
+	sound:Play()
+	Debris:AddItem(sound, 10)
+end
+
+-- Tia sét gấp khúc ở rìa bản đồ.
+local function drawBolt()
+	local angle = math.random() * math.pi * 2
+	local point = Vector3.new(math.cos(angle) * 210, 130, math.sin(angle) * 210)
+	while point.Y > 0 do
+		local nextPoint = point + Vector3.new(math.random(-12, 12), -math.random(14, 24), math.random(-12, 12))
+		local bolt = Instance.new("Part")
+		bolt.Name = "Bolt"
+		bolt.Anchored = true
+		bolt.CanCollide = false
+		bolt.CanQuery = false
+		bolt.CastShadow = false
+		bolt.Material = Enum.Material.Neon
+		bolt.Color = rgb(225, 235, 255)
+		bolt.Size = Vector3.new(0.9, 0.9, (nextPoint - point).Magnitude)
+		bolt.CFrame = CFrame.lookAt(point:Lerp(nextPoint, 0.5), nextPoint)
+		bolt.Parent = workspace
+		TweenService:Create(bolt, TweenInfo.new(0.35), { Transparency = 1 }):Play()
+		Debris:AddItem(bolt, 0.4)
+		point = nextPoint
+	end
+end
+
+-- Chớp sáng hai nhịp rồi mờ dần, tiếng sấm tới sau.
 local function lightning()
-	grading.Brightness = 0.22
-	TweenService:Create(grading, TweenInfo.new(0.5), { Brightness = 0 }):Play()
-	task.delay(0.6, playThunder)
+	drawBolt()
+	grading.Brightness = 0.14
+	task.delay(0.1, function()
+		grading.Brightness = 0.04
+		task.wait(0.06)
+		grading.Brightness = 0.16
+		TweenService:Create(grading, TweenInfo.new(0.5), { Brightness = 0 }):Play()
+	end)
+	task.delay(0.5 + math.random() * 1.2, playThunder)
+end
+
+---------------------------------------------------------------- Âm nền
+
+local ambience = {}
+for name, config in pairs(SoundConfig.Ambience) do
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = config.id
+	sound.Looped = true
+	sound.Volume = 0
+	sound.Parent = SoundService
+	sound:Play()
+	ambience[name] = sound
+end
+
+local function setAmbience(name, level)
+	TweenService:Create(ambience[name], TRANSITION, { Volume = SoundConfig.Ambience[name].volume * level }):Play()
 end
 
 ---------------------------------------------------------------- Áp dụng
@@ -5964,7 +7348,7 @@ end
 local function refresh()
 	local base = GameState:GetAttribute("Phase") == "Wave" and NIGHT or DAY
 	local weather = WEATHER[GameState:GetAttribute("Weather") or "Sunny"] or WEATHER.Sunny
-	local gray = base == NIGHT and rgb(60, 66, 84) or rgb(150, 156, 164)
+	local gray = base == NIGHT and rgb(84, 92, 116) or rgb(176, 182, 190)
 	TweenService:Create(Lighting, TRANSITION, {
 		ClockTime = base.ClockTime,
 		Brightness = base.Brightness * weather.dim,
@@ -5982,7 +7366,15 @@ local function refresh()
 		Saturation = 0.12 - weather.gray * 0.2,
 	}):Play()
 	sunRays.Intensity = weather.gray > 0 and 0 or base.rays
-	rain.Enabled = weather.rain == true
+	TweenService:Create(clouds, TRANSITION, { Cover = weather.cover, Color = rgb(255, 255, 255):Lerp(gray, weather.gray) }):Play()
+	raining = weather.rain == true
+	rainFolder.Parent = raining and workspace or nil
+	-- Trời mưa thì chim và dế im tiếng.
+	local calm = raining and 0 or 1
+	setAmbience("Birds", base == DAY and calm or 0)
+	setAmbience("Crickets", base == NIGHT and calm or 0)
+	setAmbience("Rain", 1 - calm)
+	setAmbience("Wind", weather.wind)
 end
 
 GameState:GetAttributeChangedSignal("Phase"):Connect(refresh)
@@ -5990,8 +7382,8 @@ GameState:GetAttributeChangedSignal("Weather"):Connect(refresh)
 refresh()
 
 while true do
-	task.wait(5 + math.random() * 8)
-	if rain.Enabled then
+	task.wait(7 + math.random() * 10)
+	if raining then
 		lightning()
 	end
 end

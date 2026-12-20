@@ -20,7 +20,7 @@ UnitConfig.Types = {
 		description = "Rẻ nhất, dùng để lấp chỗ trống.",
 		damage = 12, health = 40, range = 2, speed = 8, interval = 1.1, aggro = 22,
 		knockback = 0.3, steadiness = 0, buildingMultiplier = 1,
-		look = { weapon = "Pitchfork", head = "StrawHat" },
+		look = { weapon = "Pitchfork", head = "StrawHat", outfit = "peasant" },
 	},
 	Spearman = {
 		displayName = "Lính Giáo", icon = "🔱", class = "Infantry", cost = 30, bounty = 6,
@@ -28,7 +28,7 @@ UnitConfig.Types = {
 		damage = 25, health = 90, range = 2, speed = 8, interval = 1.2, aggro = 22,
 		bonusAgainst = { Cavalry = 1.5 },
 		knockback = 0.6, steadiness = 0.3, buildingMultiplier = 1,
-		look = { weapon = "Spear", head = "Kettle" },
+		look = { weapon = "Spear", head = "Kettle", outfit = "soldier" },
 	},
 	Swordsman = {
 		displayName = "Lính Kiếm Khiên", icon = "⚔️", class = "Infantry", cost = 40, bounty = 8,
@@ -36,7 +36,7 @@ UnitConfig.Types = {
 		damage = 20, health = 150, range = 2, speed = 7, interval = 1, aggro = 18,
 		blockArrow = 0.6,
 		knockback = 0.8, steadiness = 0.9, buildingMultiplier = 1,
-		look = { weapon = "Sword", head = "Nasal", shield = true },
+		look = { weapon = "Sword", head = "Visor", outfit = "knight", shield = true },
 	},
 	Archer = {
 		displayName = "Cung Thủ", icon = "🏹", class = "Archer", cost = 50, bounty = 8,
@@ -44,14 +44,14 @@ UnitConfig.Types = {
 		damage = 40, health = 60, range = 16, speed = 8, interval = 1.8, aggro = 42,
 		ranged = true, shootsBuildings = true,
 		knockback = 0, steadiness = 0, buildingMultiplier = 0.3,
-		look = { weapon = "Bow", head = "Hood" },
+		look = { weapon = "Bow", head = "Hood", outfit = "ranger" },
 	},
 	Cavalry = {
 		displayName = "Kỵ Binh", icon = "🐎", class = "Cavalry", cost = 80, bounty = 12,
 		description = "Rất nhanh, húc văng đối thủ. Sợ lính giáo.",
 		damage = 30, health = 130, range = 2, speed = 17, interval = 1.2, aggro = 45,
 		knockback = 2.4, steadiness = 0.5, buildingMultiplier = 0.8,
-		look = { weapon = "Spear", head = "Nasal", horse = true },
+		look = { weapon = "Lance", head = "Visor", outfit = "knight", horse = true },
 	},
 	Ram = {
 		displayName = "Xe Công Thành", class = "Siege", bounty = 25,
@@ -67,12 +67,21 @@ UnitConfig.Types = {
 		knockback = 0, steadiness = 1, buildingMultiplier = 1,
 		look = { ram = true },
 	},
+	-- Trùm xuất hiện mỗi 10 đêm: đập đất gây sát thương diện rộng lên cả lính lẫn công trình.
+	-- slam: bán kính (studs) và thời gian giơ chùy trước khi đập (giây).
+	Giant = {
+		displayName = "Khổng Lồ", icon = "👹", class = "Boss", bounty = 150, boss = true,
+		damage = 32, health = 850, range = 4, speed = 4.5, interval = 3.2, aggro = 16,
+		straight = true, slam = { radius = 9, windup = 0.55 },
+		knockback = 4, steadiness = 1, buildingMultiplier = 2,
+		look = { weapon = "Club", head = "Horns", outfit = "giant", scale = 3 },
+	},
 	Commander = {
 		displayName = "Chỉ Huy", icon = "👑", class = "Commander",
 		damage = 45, health = 800, range = 2, speed = 11, interval = 1, aggro = 16,
 		blockArrow = 0.6,
 		knockback = 1.2, steadiness = 0.9, buildingMultiplier = 1,
-		look = { weapon = "Sword", head = "Crown", shield = true, cape = true, scale = 1.25 },
+		look = { weapon = "Sword", head = "Crown", outfit = "knight", shield = true, cape = true, scale = 1.25 },
 	},
 }
 

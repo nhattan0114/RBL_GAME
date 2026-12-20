@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local ClientBus = require(ReplicatedStorage.Shared.ClientBus)
 
 local LIMIT = GameConfig.MAP_HALF_CELLS * GameConfig.GRID_SIZE
 local MIN_ZOOM, MAX_ZOOM = 35, 190
@@ -17,6 +18,7 @@ local focus = Vector3.new(0, 0, 0)
 local DEFAULT_ZOOM = 110
 local zoom, targetZoom = DEFAULT_ZOOM, DEFAULT_ZOOM
 local yaw, targetYaw = 0, 0
+local shake = 0 -- độ rung còn lại, giảm dần về 0
 
 local MOVE_KEYS = {
 	{ Enum.KeyCode.W, 0, -1 }, { Enum.KeyCode.Up, 0, -1 },
@@ -67,7 +69,12 @@ local function update(dt)
 	local camera = workspace.CurrentCamera
 	local offset = CFrame.Angles(0, yaw, 0) * Vector3.new(0, math.sin(PITCH) * zoom, math.cos(PITCH) * zoom)
 	camera.CameraType = Enum.CameraType.Scriptable
-	camera.CFrame = CFrame.lookAt(focus + offset, focus)
+	shake = shake * math.exp(-7 * dt)
+	local jitter = Vector3.new(0, 0, 0)
+	if shake > 0.02 then
+		jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * shake
+	end
+	camera.CFrame = CFrame.lookAt(focus + offset + jitter, focus + jitter)
 	camera.Focus = CFrame.new(focus)
 end
 
@@ -119,6 +126,12 @@ UserInputService.InputChanged:Connect(function(input, processed)
 	if enabled and not processed and input.UserInputType == Enum.UserInputType.MouseWheel then
 		targetZoom = math.clamp(targetZoom * (1 - input.Position.Z * 0.12), MIN_ZOOM, MAX_ZOOM)
 	end
+end)
+
+-- Va chạm mạnh ở gần tâm nhìn thì rung nhiều hơn.
+ClientBus.Shake:Connect(function(strength, position)
+	local distance = (position - focus).Magnitude
+	shake = math.max(shake, strength * math.clamp(1 - distance / 160, 0, 1))
 end)
 
 local lastTranslation = nil

@@ -17,15 +17,18 @@ Bản đồ, công trình và lính được sinh bằng code khi server khởi 
 | :--- | :--- |
 | B | Đổi giữa thẻ Công trình và Quân lính |
 | 1–0 | Chọn ô tương ứng trong thẻ đang mở (bấm lại để hủy) |
-| Chuột trái | Đặt công trình hoặc lính; giữ và kéo để xây liên tiếp; bấm vào công trình hoặc lính để xem, nâng cấp, di chuyển, bán |
-| R / X hoặc chuột phải | Xoay / hủy |
+| Chuột trái | Đặt công trình hoặc lính; giữ và kéo để xây liên tiếp; bấm vào vật thể để xem, nâng cấp, bán |
+| Giữ chuột trái rồi kéo khung | Chọn nhiều lính (giữ Shift để chọn thêm) |
+| Chuột phải khi đang chọn lính | Điều quân tới đó; giữ và kéo để chọn luôn hướng nhìn |
+| R | Xoay công trình 90°, hoặc xoay lính (sắp đặt hay đang chọn) 45° |
+| X | Hủy, bỏ chọn (chuột phải cũng hủy khi đang đặt) |
 | C / T | Điều chỉ huy / tập hợp toàn quân tới điểm chọn |
 | G / F | Đức Tin / Ban Phước |
 | WASD, Q/E, lăn chuột | Di chuyển, xoay, thu phóng camera |
 | H | Đưa camera về Lâu Đài |
 | V | Đổi giữa camera chỉ huy và camera nhân vật |
 
-Cảm ứng: chạm để đặt, kéo để di chuyển, chụm để thu phóng.
+Cảm ứng: chạm để đặt, kéo để di chuyển, chụm để thu phóng. Cảm ứng chưa kéo khung chọn được, chỉ chọn từng lính.
 
 ## Sửa code
 
@@ -42,7 +45,8 @@ Lệnh này ghi đè `Fortress.rbxlx`, nên đừng lưu chỉnh sửa trực ti
 - **Vàng:** `WaveConfig.REWARD_CAP_NIGHT` (đêm thưởng sáng ngừng tăng), `BOUNTY_FADE_NIGHT` và `BOUNTY_FINAL_SCALE` (vàng hạ địch giảm dần về cuối trận).
 - **Tầm đánh:** 1 đơn vị tầm = `GameConfig.RANGE_UNIT` stud (mặc định 2).
 - **Model riêng:** đặt Model cùng tên vào `ReplicatedStorage.Assets.Buildings` hoặc `.Units`; game dùng model đó thay cho model sinh bằng code. Lính đặt tên `Ally_<loại>` hoặc `Enemy_<loại>`, ví dụ `Ally_Archer`. Model cần PrimaryPart tên `Root`, neo (Anchored), nằm ở tâm sát mặt đất.
-- **Âm thanh riêng:** đổi id trong `SoundConfig.lua`.
+- **Âm thanh riêng:** đổi id trong `SoundConfig.lua` (`Effects` là tiếng hành động, `Ambience` là âm nền lặp).
+- **Trại địch và trùm:** `WaveConfig.GateCount` (số trại mỗi đêm) và `BOSS_EVERY` (bao nhiêu đêm có Khổng Lồ).
 
 ## Test
 

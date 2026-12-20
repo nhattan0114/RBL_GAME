@@ -17,6 +17,7 @@ PROPERTY_TYPES = {
     "StreamingEnabled": "bool",
     "GlobalShadows": "bool",
     "ResetOnSpawn": "bool",
+    "EnableMouseLockOption": "bool",
     "ClockTime": "float",
     "Brightness": "float",
     "DisplayOrder": "int",

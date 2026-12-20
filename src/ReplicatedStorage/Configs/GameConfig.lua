@@ -41,8 +41,8 @@ local GameConfig = {
 		{ cost = 0, health = 1500, armyCap = 15, towerBonus = 0, tax = 0 },
 		{ cost = 300, health = 2200, armyCap = 24, towerBonus = 0.3, tax = 40 },
 		{ cost = 800, health = 3200, armyCap = 34, towerBonus = 0.8, tax = 60 },
-		{ cost = 2000, health = 5000, armyCap = 46, towerBonus = 1.7, tax = 70 },
-		{ cost = 4500, health = 9000, armyCap = 60, towerBonus = 3, tax = 80 },
+		{ cost = 1700, health = 5000, armyCap = 46, towerBonus = 1.7, tax = 70 },
+		{ cost = 3500, health = 9000, armyCap = 60, towerBonus = 3, tax = 80 },
 	},
 	ELITE_CASTLE_LEVEL = 3, -- cấp Lâu Đài để mua lính cao cấp
 	CASTLE_DAWN_REPAIR = 0.3, -- mỗi sáng Lâu Đài hồi 30% máu tối đa

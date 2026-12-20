@@ -25,9 +25,10 @@
         "StartWave": { "$className": "RemoteEvent" },
         "StartGame": { "$className": "RemoteEvent" },
         "BuyUnit": { "$className": "RemoteEvent" },
-        "MoveUnit": { "$className": "RemoteEvent" },
+        "MoveUnits": { "$className": "RemoteEvent" },
         "RallyArmy": { "$className": "RemoteEvent" },
-        "DismissUnit": { "$className": "RemoteEvent" },
+        "FaceUnits": { "$className": "RemoteEvent" },
+        "DismissUnits": { "$className": "RemoteEvent" },
         "UpgradeCastle": { "$className": "RemoteEvent" },
         "UpgradeCommander": { "$className": "RemoteEvent" },
         "UseSkill": { "$className": "RemoteEvent" },
@@ -49,6 +50,7 @@
       }
     },
     "StarterPlayer": {
+      "$properties": { "EnableMouseLockOption": false },
       "StarterPlayerScripts": { "$path": "src/StarterPlayerScripts" }
     }
   }

@@ -36,6 +36,7 @@ local random = Random.new()
 local phase = "Menu"
 local night = 0 -- đêm đang diễn ra hoặc vừa qua
 local timeLeft = 0
+local nextGates = { 1 } -- trại sẽ xuất quân trong đêm tới
 local losses = {} -- [người chơi] = số lính ngã trong đêm nay
 
 local function publish()
@@ -43,6 +44,7 @@ local function publish()
 	GameState:SetAttribute("TotalNights", WaveConfig.TOTAL_NIGHTS)
 	GameState:SetAttribute("TimeLeft", math.ceil(timeLeft))
 	GameState:SetAttribute("EnemiesLeft", phase == "Wave" and WaveManager.Remaining() or 0)
+	GameState:SetAttribute("ArmyCap", ArmyServer.Cap())
 	GameState:SetAttribute("Phase", phase)
 end
 
@@ -57,14 +59,18 @@ end
 local function enterBuild(duration)
 	phase = "Build"
 	timeLeft = duration
-	local gates = WaveConfig.Gates(night + 1)
+	nextGates = WaveConfig.PickGates(night + 1, random)
 	local names = {}
-	for _, gate in ipairs(gates) do
+	for _, gate in ipairs(nextGates) do
 		table.insert(names, GameConfig.GATE_NAMES[gate])
 	end
-	GameState:SetAttribute("NextSoldiers", WaveConfig.SoldierCount(night + 1))
+	local soldiers, siege = WaveConfig.Compose(night + 1)
+	local boss = WaveConfig.HasBoss(night + 1)
+	GameState:SetAttribute("NextSoldiers", #soldiers)
+	GameState:SetAttribute("NextSiege", #siege - (boss and 1 or 0))
+	GameState:SetAttribute("NextBoss", boss)
 	GameState:SetAttribute("NextGates", table.concat(names, ", "))
-	MapBuilder.SetActiveCamps(gates)
+	MapBuilder.SetActiveCamps(nextGates)
 	rollWeather(DAY_WEATHER)
 	publish()
 end
@@ -100,7 +106,7 @@ local function startNight()
 	phase = "Wave"
 	timeLeft = 0
 	table.clear(losses)
-	WaveManager.StartNight(night)
+	WaveManager.StartNight(night, nextGates)
 	rollWeather(NIGHT_WEATHER)
 	publish()
 	Effects.Play("WaveStart", { night = night })
@@ -135,10 +141,11 @@ local function surviveNight()
 	BuildingServer.RepairAll()
 	CastleServer.DawnRepair()
 	CombatAI.HealAllies()
+	CombatAI.ReturnHome()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local lost = losses[player]
 		Effects.Notify(player, "Đã sống sót qua đêm " .. night .. "! +" .. reward .. " vàng, "
-			.. (lost and "mất " .. lost .. " lính" or "không mất lính nào") .. ". Quân và công trình được hồi phục")
+			.. (lost and "mất " .. lost .. " lính" or "không mất lính nào") .. ". Quân còn lại về vị trí và được hồi máu")
 	end
 	enterBuild(GameConfig.BUILD_TIME)
 end
@@ -214,10 +221,11 @@ end))
 
 bind(Remotes.UpgradeCastle, whilePlaying(CastleServer.Upgrade))
 bind(Remotes.BuyUnit, whilePlaying(ArmyServer.Buy))
-bind(Remotes.MoveUnit, whilePlaying(ArmyServer.Move))
+bind(Remotes.MoveUnits, whilePlaying(ArmyServer.Move))
+bind(Remotes.FaceUnits, whilePlaying(ArmyServer.Face))
 bind(Remotes.RallyArmy, whilePlaying(ArmyServer.Rally))
-bind(Remotes.DismissUnit, whilePlaying(function(player, model)
-	local ok, result = ArmyServer.Dismiss(player, model)
+bind(Remotes.DismissUnits, whilePlaying(function(player, models)
+	local ok, result = ArmyServer.Dismiss(player, models)
 	if ok then
 		Effects.Notify(player, "Đã cho giải ngũ, nhận lại " .. result .. " vàng")
 	end

@@ -7,7 +7,7 @@ local BuildingConfig = {}
 
 BuildingConfig.Order = {
 	"WoodWall", "StoneWall", "WoodGate", "StoneGate", "WoodTower", "StoneTower",
-	"House", "ArcherSchool", "InfantrySchool",
+	"CatapultTower", "House", "ArcherSchool", "InfantrySchool",
 }
 
 BuildingConfig.Types = {
@@ -47,14 +47,26 @@ BuildingConfig.Types = {
 		size = 1, blocks = true, attack = "Arrow", projectileSpeed = 130, replaces = "WoodTower",
 		levels = { { cost = 160, health = 600, damage = 45, range = 20, interval = 1 } },
 	},
+	-- minRange: không bắn được địch ở quá gần. splash: bán kính nổ, tính theo đơn vị tầm.
+	CatapultTower = {
+		displayName = "Tháp Máy Bắn Đá", icon = "☄️",
+		description = "Ném đá trúng cả nhóm địch. Không bắn được địch áp sát.",
+		size = 2, blocks = true, attack = "Stone", projectileSpeed = 48,
+		levels = {
+			{ cost = 220, health = 700, damage = 55, range = 26, minRange = 7, splash = 4, interval = 4.5 },
+			{ cost = 260, health = 900, damage = 90, range = 28, minRange = 7, splash = 4.5, interval = 4.2 },
+			{ cost = 480, health = 1200, damage = 150, range = 30, minRange = 7, splash = 5, interval = 4 },
+		},
+	},
+	-- housing: số lính mỗi người được nuôi thêm khi nhà còn đứng.
 	House = {
 		displayName = "Nhà Dân", icon = "🏠",
-		description = "Sinh vàng đều đặn. Tối đa 6 nhà.",
-		size = 2, blocks = true, incomeInterval = 10, maxCount = 6,
+		description = "Sinh vàng và tăng giới hạn quân số. Tối đa 10 nhà.",
+		size = 2, blocks = true, incomeInterval = 10, maxCount = 10,
 		levels = {
-			{ cost = 80, health = 220, income = 6 },
-			{ cost = 100, health = 340, income = 8 },
-			{ cost = 180, health = 520, income = 9 },
+			{ cost = 80, health = 220, income = 6, housing = 1 },
+			{ cost = 100, health = 340, income = 8, housing = 2 },
+			{ cost = 180, health = 520, income = 10, housing = 3 },
 		},
 	},
 	ArcherSchool = {
