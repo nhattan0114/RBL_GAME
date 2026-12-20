@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local ClientBus = require(ReplicatedStorage.Shared.ClientBus)
 local SoundConfig = require(ReplicatedStorage.Configs.SoundConfig)
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -40,25 +41,27 @@ end
 
 local lastPlayed = {}
 local function playSound(name, position)
-	local config = SoundConfig[name]
+	local config = SoundConfig.Effects[name]
 	local now = os.clock()
-	if not config or now - (lastPlayed[name] or -1) < SOUND_GAP then
+	if not config or now - (lastPlayed[name] or -1) < (config.gap or SOUND_GAP) then
 		return
 	end
 	lastPlayed[name] = now
 	local sound = Instance.new("Sound")
-	sound.SoundId = config.id
+	sound.SoundId = config.ids[math.random(1, #config.ids)]
 	sound.Volume = config.volume
-	sound.PlaybackSpeed = config.speed or 1
+	-- Lệch cao độ một chút để nhiều đòn đánh liên tiếp không nghe như máy.
+	sound.PlaybackSpeed = (config.speed or 1) * (0.94 + math.random() * 0.12)
+	local length = config.length or 8
 	if position then
-		sound.RollOffMaxDistance = 300
-		sound.RollOffMinDistance = 60
+		sound.RollOffMinDistance = 70
+		sound.RollOffMaxDistance = config.range or 300
 		local holder = newHolder(position)
 		sound.Parent = holder
-		Debris:AddItem(holder, 4)
+		Debris:AddItem(holder, length)
 	else
 		sound.Parent = SoundService
-		Debris:AddItem(sound, 8)
+		Debris:AddItem(sound, length)
 	end
 	sound:Play()
 end
@@ -105,10 +108,43 @@ local function launch(part, from, to, speed, arc, onArrive)
 	})
 end
 
+-- Vệt mờ phía sau vật đang bay.
+local function addTrail(part, width, color, lifetime)
+	local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
+	top.Position = Vector3.new(0, width / 2, 0)
+	bottom.Position = Vector3.new(0, -width / 2, 0)
+	top.Parent = part
+	bottom.Parent = part
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Color = ColorSequence.new(color)
+	trail.Transparency = NumberSequence.new(0.45, 1)
+	trail.Lifetime = lifetime
+	trail.FaceCamera = true
+	trail.Parent = part
+end
+
 local function launchArrow(from, to, speed, arc)
-	local arrow = newPart(Vector3.new(0.25, 0.25, 2.8), CFrame.lookAt(from, to),
-		Color3.fromRGB(110, 78, 50), Enum.Material.Wood)
-	launch(arrow, from, to, speed, arc, nil)
+	local arrow = newPart(Vector3.new(0.2, 0.2, 2.8), CFrame.lookAt(from, to),
+		Color3.fromRGB(150, 108, 70), Enum.Material.Wood)
+	addTrail(arrow, 0.3, Color3.fromRGB(255, 250, 235), 0.16)
+	launch(arrow, from, to, speed, arc, function()
+		burst(to, { color = Color3.fromRGB(210, 196, 170), count = 3, size = 0.7, speed = 5, lifetime = 0.3 })
+		playSound("ArrowHit", to)
+	end)
+end
+
+-- Mảnh vỡ văng ra quanh điểm va chạm.
+local function debris(position, count, color, spread, size)
+	for _ = 1, count do
+		local angle, distance = math.random() * math.pi * 2, spread * (0.4 + math.random() * 0.6)
+		local scale = size * (0.5 + math.random() * 0.8)
+		local start = position + Vector3.new(0, 1, 0)
+		local chunk = newPart(Vector3.new(scale, scale, scale), CFrame.new(start), color, Enum.Material.Slate)
+		launch(chunk, start, position + Vector3.new(math.cos(angle) * distance, 0.2, math.sin(angle) * distance),
+			distance / (0.4 + math.random() * 0.3), 2 + math.random() * 4, nil)
+	end
 end
 
 local function pointOnArc(projectile, alpha)
@@ -137,13 +173,66 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
--- Xoay cung trên tháp về phía mục tiêu.
+-- Xoay cung thủ hoặc máy bắn đá trên tháp về phía mục tiêu.
 local function aimTower(data)
-	local turret = data.tower and data.tower:FindFirstChild("Turret")
-	if turret then
-		turret.CFrame = CFrame.lookAt(turret.Position, data.to)
+	local shooter = data.tower and data.tower:FindFirstChild("Shooter")
+	local turret = shooter and shooter.PrimaryPart
+	if not turret then
+		return nil
+	end
+	local position = turret.Position
+	local goal = Vector3.new(data.to.X, position.Y, data.to.Z)
+	if (goal - position).Magnitude > 0.5 then
+		shooter:PivotTo(CFrame.lookAt(position, goal))
+	end
+	return shooter
+end
+
+-- Cần ném của máy bắn đá: quật lên thật nhanh rồi kéo về chậm.
+local SWING_UP, SWING_HOLD, SWING_BACK = 0.16, 0.5, 2
+local arms = {} -- [cần ném] = { turret, rest, time }
+
+local function swingArm(shooter)
+	local arm = shooter:FindFirstChild("Arm")
+	if not arm then
+		return
+	end
+	local entry = arms[arm]
+	if not entry then
+		entry = { turret = shooter.PrimaryPart, rest = shooter.PrimaryPart.CFrame:Inverse() * arm:GetPivot() }
+		arms[arm] = entry
+	end
+	entry.time = 0
+	local ammo = arm:FindFirstChild("Ammo")
+	if ammo then
+		ammo.Transparency = 1
 	end
 end
+
+RunService.RenderStepped:Connect(function(dt)
+	for arm, entry in pairs(arms) do
+		entry.time = entry.time + dt
+		local time, angle = entry.time, 0
+		if time < SWING_UP then
+			angle = -1.8 * time / SWING_UP
+		elseif time < SWING_HOLD then
+			angle = -1.8
+		else
+			angle = -1.8 * math.clamp(1 - (time - SWING_HOLD) / (SWING_BACK - SWING_HOLD), 0, 1)
+		end
+		if arm.Parent and arm:IsDescendantOf(workspace) then
+			local pivot = CFrame.new(entry.rest.Position)
+			arm:PivotTo(entry.turret.CFrame * pivot * CFrame.Angles(angle, 0, 0) * pivot:Inverse() * entry.rest)
+		end
+		if time >= SWING_BACK then
+			local ammo = arm:FindFirstChild("Ammo")
+			if ammo then
+				ammo.Transparency = 0
+			end
+			arms[arm] = nil
+		end
+	end
+end)
 
 ---------------------------------------------------------------- Từng loại hiệu ứng
 
@@ -156,11 +245,45 @@ function handlers.Arrow(data)
 	playSound("Arrow", data.from)
 end
 
+-- Đá bay vòng cầu, khói bụi kéo theo, chạm đất thì vỡ tung.
+function handlers.Stone(data)
+	local shooter = aimTower(data)
+	if shooter then
+		swingArm(shooter)
+	end
+	playSound("CatapultFire", data.from)
+	local distance = (data.to - data.from).Magnitude
+	local stone = newPart(Vector3.new(2, 2, 2), CFrame.new(data.from), Color3.fromRGB(120, 122, 128), Enum.Material.Slate)
+	stone.Shape = Enum.PartType.Ball
+	addTrail(stone, 1.6, Color3.fromRGB(200, 196, 188), 0.35)
+	launch(stone, data.from, data.to, distance / data.time, distance * 0.28, function()
+		shockwave(data.to, data.radius, Color3.fromRGB(230, 200, 150), 0.4)
+		burst(data.to + Vector3.new(0, 1, 0), { color = Color3.fromRGB(168, 148, 118), count = 22, size = 4, speed = 16, lifetime = 0.9 })
+		debris(data.to, 8, Color3.fromRGB(122, 124, 130), data.radius, 0.8)
+		playSound("StoneHit", data.to)
+		ClientBus.Shake:Fire(1, data.to)
+	end)
+end
+
+-- Đòn cận chiến: mỗi loại vũ khí có tia lửa, bụi và tiếng riêng, nổ đúng lúc lưỡi chạm mục tiêu.
+local MELEE = {
+	Sword = { color = Color3.fromRGB(255, 226, 150), texture = SPARKLE, count = 7, size = 0.7, speed = 14, sound = "SwordHit" },
+	Spear = { color = Color3.fromRGB(235, 240, 255), texture = SPARKLE, count = 5, size = 0.6, speed = 10, sound = "SpearHit" },
+	Lance = { color = Color3.fromRGB(255, 240, 200), texture = SPARKLE, count = 9, size = 0.9, speed = 18, sound = "SpearHit", dust = true },
+	Pitchfork = { color = Color3.fromRGB(214, 196, 160), texture = SMOKE, count = 4, size = 0.9, speed = 7, sound = "SpearHit" },
+}
+
 function handlers.Melee(data)
-	burst(data.position + Vector3.new(0, 2.5, 0), {
-		texture = SPARKLE, color = Color3.fromRGB(255, 225, 170), count = 4, size = 0.6, lifetime = 0.3,
-	})
-	playSound("Melee", data.position)
+	local style = MELEE[data.weapon] or MELEE.Sword
+	playSound("Swing", data.from)
+	task.delay(0.2, function()
+		local contact = data.from:Lerp(data.position, 0.75) + Vector3.new(0, 3, 0)
+		burst(contact, { texture = style.texture, color = style.color, count = style.count, size = style.size, speed = style.speed, lifetime = 0.3 })
+		if style.dust then
+			burst(data.position + Vector3.new(0, 0.5, 0), { color = Color3.fromRGB(176, 156, 122), count = 6, size = 1.8, speed = 8, lifetime = 0.5 })
+		end
+		playSound(style.sound, data.position)
+	end)
 end
 
 -- Khiên đỡ được mũi tên.
@@ -178,7 +301,7 @@ end
 
 function handlers.Order(data)
 	shockwave(data.position, 4, GOLD, 0.6)
-	playSound("Sell", data.position)
+	playSound("Order")
 end
 
 -- Đức Tin: hào quang quanh chỉ huy và tia sáng trên lính, tháp trong suốt thời gian hiệu lực.
@@ -190,7 +313,7 @@ function handlers.Faith(data)
 		while os.clock() < finish do
 			local blessed = workspace.Allies:GetChildren()
 			for _, model in ipairs(workspace.Buildings:GetChildren()) do
-				if model:FindFirstChild("Turret") then
+				if model:FindFirstChild("Shooter") then
 					table.insert(blessed, model)
 				end
 			end
@@ -218,19 +341,45 @@ function handlers.Blessing(data)
 	playSound("Skill", data.position)
 end
 
-function handlers.Slam(data)
-	shockwave(data.position, data.radius, Color3.fromRGB(255, 150, 60))
-	playSound("Explosion", data.position)
+function handlers.RamHit(data)
+	task.delay(0.2, function()
+		shockwave(data.position, 4, Color3.fromRGB(255, 190, 110))
+		debris(data.position, 4, Color3.fromRGB(150, 110, 72), 5, 0.5)
+		playSound("RamHit", data.position)
+		ClientBus.Shake:Fire(0.5, data.position)
+	end)
+end
+
+function handlers.BossRoar(data)
+	shockwave(data.position, 22, Color3.fromRGB(255, 90, 60), 1)
+	playSound("BossRoar", data.position)
+end
+
+-- Khổng lồ đập đất: sóng xung kích, đất đá văng và rung màn hình.
+function handlers.BossSlam(data)
+	shockwave(data.position, data.radius, Color3.fromRGB(255, 130, 60), 0.45)
+	shockwave(data.position, data.radius * 0.6, Color3.fromRGB(255, 220, 150), 0.3)
+	burst(data.position + Vector3.new(0, 1, 0), { color = Color3.fromRGB(160, 138, 108), count = 30, size = 5, speed = 20, lifetime = 1 })
+	debris(data.position, 12, Color3.fromRGB(112, 92, 70), data.radius * 1.2, 1)
+	playSound("BossSlam", data.position)
+	ClientBus.Shake:Fire(2.5, data.position)
 end
 
 function handlers.Death(data)
+	local heavy = data.siege or data.boss
 	burst(data.position + Vector3.new(0, 2, 0), {
-		color = Color3.fromRGB(150, 140, 126),
-		count = data.siege and 30 or 8,
-		size = data.siege and 4 or 2,
+		color = Color3.fromRGB(186, 176, 160),
+		count = heavy and 34 or 10,
+		size = heavy and 5 or 2,
+		speed = heavy and 14 or 7,
 	})
-	if data.siege then
-		playSound("Collapse", data.position)
+	if data.boss then
+		shockwave(data.position, 18, GOLD, 0.8)
+		debris(data.position, 14, Color3.fromRGB(112, 92, 70), 14, 1)
+		playSound("BossDeath", data.position)
+		ClientBus.Shake:Fire(2.5, data.position)
+	else
+		playSound(data.siege and "Collapse" or "Death", data.position)
 	end
 end
 

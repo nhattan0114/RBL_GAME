@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Buffs = require(script.Parent.Buffs)
 local CombatAI = require(script.Parent.CombatAI)
 local EconomyManager = require(script.Parent.EconomyManager)
@@ -16,7 +17,7 @@ local function spawnCommander(player)
 	-- Mỗi người chơi đứng lệch nhau một chút trước cửa Lâu Đài.
 	local index = table.find(Players:GetPlayers(), player) or 1
 	local home = Vector3.new(((index - 1) % 5 - 2) * 4 + 8, 0, -ring)
-	commanders[player] = { unit = CombatAI.Spawn("Ally", "Commander", home, { home = home, owner = player }) }
+	commanders[player] = { unit = CombatAI.Spawn("Ally", "Commander", home, { home = home, owner = player, facing = GridUtil.CampFacing(home) }) }
 	player:SetAttribute("CommanderRespawnAt", 0)
 end
 

@@ -9,7 +9,8 @@ local enemies = workspace:WaitForChild("Enemies")
 local allies = workspace:WaitForChild("Allies")
 local buildings = workspace:WaitForChild("Buildings")
 
-local ATTACK_DURATION = 0.4
+local ATTACK_DURATION = 0.45
+local SLAM_DURATION = 0.9 -- khổng lồ: giơ chùy chậm, chạm đất khớp với server
 local GATE_OPEN_DISTANCE = 9
 local BAR_COLORS = {
 	Enemy = Color3.fromRGB(215, 70, 60),
@@ -56,7 +57,30 @@ local tracked = {}
 local LIMB_JOINTS = {
 	RightArmJoint = true, LeftArmJoint = true, RightLegJoint = true, LeftLegJoint = true,
 	RightBackLegJoint = true, LeftBackLegJoint = true, -- chân sau của ngựa
+	WeaponJoint = true,
 }
+
+-- Vệt sáng theo lưỡi vũ khí, chỉ bật lúc ra đòn.
+local function addTrail(model, team)
+	local base, tip = model:FindFirstChild("TrailBase"), model:FindFirstChild("TrailTip")
+	if not (base and tip) then
+		return nil
+	end
+	local from, to = Instance.new("Attachment"), Instance.new("Attachment")
+	from.Parent = base
+	to.Parent = tip
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = from
+	trail.Attachment1 = to
+	trail.Color = ColorSequence.new(team == "Enemy" and Color3.fromRGB(255, 170, 120) or Color3.fromRGB(225, 240, 255))
+	trail.Transparency = NumberSequence.new(0.25, 1)
+	trail.Lifetime = 0.18
+	trail.LightEmission = 0.6
+	trail.FaceCamera = true
+	trail.Enabled = false
+	trail.Parent = tip
+	return trail
+end
 
 local function track(model)
 	local root = model:WaitForChild("Root", 5)
@@ -77,6 +101,10 @@ local function track(model)
 		phase = math.random() * 6,
 		walk = 0,
 		attackAt = -10,
+		stance = 0, -- 0 = đứng nghỉ, 1 = thế chiến đấu
+		duration = config.slam and SLAM_DURATION or ATTACK_DURATION,
+		trail = addTrail(model, team),
+		nocked = model:FindFirstChild("Nocked"),
 		isRam = config.look.ram,
 		isRider = config.look.horse,
 		weapon = config.look.weapon,
@@ -92,7 +120,7 @@ local function track(model)
 	model:GetAttributeChangedSignal("AttackCount"):Connect(function()
 		unit.attackAt = os.clock()
 	end)
-	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.siege or typeName == "Commander") and 64 or 40)
+	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.boss and 150) or ((config.siege or typeName == "Commander") and 64 or 40))
 	tracked[model] = unit
 end
 
@@ -115,6 +143,22 @@ local function setJoint(unit, name, transform)
 	end
 end
 
+-- Nội suy mượt từ a tới b.
+local function ease(a, b, t)
+	t = math.clamp(t, 0, 1)
+	return a + (b - a) * t * t * (3 - 2 * t)
+end
+
+-- Nhát chém: vung lên, bổ xuống nhanh, thu về. Trả về góc tay và góc vũ khí.
+local function slash(t)
+	if t < 0.35 then
+		return ease(0.5, 2.6, t / 0.35), ease(-0.6, -0.8, t / 0.35)
+	elseif t < 0.6 then
+		return ease(2.6, 0.7, (t - 0.35) / 0.25), ease(-0.8, -2, (t - 0.35) / 0.25)
+	end
+	return ease(0.7, 0.5, (t - 0.6) / 0.4), ease(-2, -0.6, (t - 0.6) / 0.4)
+end
+
 local function animate(unit, dt, now)
 	local target = unit.root.CFrame
 	if (target.Position - unit.visual.Position).Magnitude > 20 then
@@ -122,18 +166,26 @@ local function animate(unit, dt, now)
 	end
 	unit.visual = unit.visual:Lerp(target, 1 - math.exp(-14 * dt))
 
-	local walking = unit.model:GetAttribute("State") == "Walk"
-	unit.walk = unit.walk + ((walking and 1 or 0) - unit.walk) * math.min(1, dt * 8)
+	local state = unit.model:GetAttribute("State")
+	unit.walk = unit.walk + ((state == "Walk" and 1 or 0) - unit.walk) * math.min(1, dt * 8)
 	unit.phase = unit.phase + dt * unit.speed * 1.1 / unit.scale
 	local swing = math.sin(unit.phase) * 0.7 * unit.walk
 	local bob = unit.isRam and 0 or math.abs(math.cos(unit.phase)) * 0.25 * unit.walk * unit.scale
 
 	-- attack chạy 0 -> 1 trong thời gian ra đòn.
-	local attack = math.clamp((now - unit.attackAt) / ATTACK_DURATION, 0, 1)
+	local attack = math.clamp((now - unit.attackAt) / unit.duration, 0, 1)
 	local strike = math.sin(attack * math.pi)
+	local fighting = state == "Attack" or attack < 1
+	unit.stance = unit.stance + ((fighting and 1 or 0) - unit.stance) * math.min(1, dt * 10)
+	local stance = unit.stance
+	if unit.trail then
+		unit.trail.Enabled = attack > 0.25 and attack < 0.7
+	end
 
 	local smoothing = target:Inverse() * unit.visual
-	unit.joints.BodyJoint.C0 = smoothing * unit.base.BodyJoint * CFrame.new(0, bob, 0)
+	-- Nhún người về trước theo đòn đánh cận chiến.
+	local lunge = unit.weapon ~= "Bow" and not unit.isRam and strike * 0.35 * unit.scale or 0
+	unit.joints.BodyJoint.C0 = smoothing * unit.base.BodyJoint * CFrame.new(0, bob, -lunge)
 	if unit.isRam then
 		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, -2.5 * strike))
 		return
@@ -142,18 +194,28 @@ local function animate(unit, dt, now)
 	setJoint(unit, "LeftLegJoint", CFrame.Angles(-swing, 0, 0))
 	setJoint(unit, "RightBackLegJoint", CFrame.Angles(swing, 0, 0))
 	setJoint(unit, "LeftBackLegJoint", CFrame.Angles(-swing, 0, 0))
-	local armSwing = unit.isRider and 0 or swing
+	local armSwing = (unit.isRider and 0 or swing) * (1 - stance)
 	if unit.weapon == "Bow" then
-		-- Nâng cả hai tay: tay trái dựng cung, tay phải kéo dây về sau.
-		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.5 + strike * 1.55, 0, 0))
-		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, 0.5 * strike) * CFrame.Angles(strike * 1.4, 0, 0))
-	elseif unit.weapon == "Sword" then
-		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.4, 0, 0))
-		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + strike * 2.1, 0, 0))
+		-- Tay trái đưa cung ra trước, tay phải kéo dây; cung luôn dựng đứng.
+		local draw = stance * math.clamp((now - unit.attackAt) / 0.9, 0, 1)
+		local lift = armSwing * 0.5 + stance * 1.5
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(lift, 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(-lift, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.new(-0.3 * stance, 0, 0.6 * draw) * CFrame.Angles(-armSwing * 0.5 + stance * 1.4, 0, 0))
+		if unit.nocked then
+			unit.nocked.Transparency = draw > 0.4 and 0 or 1
+		end
+	elseif unit.weapon == "Sword" or unit.weapon == "Club" then
+		local arm, blade = slash(attack)
+		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + ease(0.1, arm, stance), 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(ease(-0.3, blade, stance), 0, 0))
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(unit.weapon == "Club" and ease(armSwing, arm * 0.8, stance) or armSwing * 0.4, 0, 0))
 	else
-		-- Giáo và đinh ba: đâm thẳng về trước.
-		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.6, 0, 0))
-		setJoint(unit, "RightArmJoint", CFrame.new(0, 0.3 * strike, -1.6 * strike) * CFrame.Angles(0.15, 0, 0))
+		-- Giáo, thương, đinh ba: lúc nghỉ dựng đứng, vào trận hạ ngang rồi đâm thẳng.
+		local lift = stance * 0.75
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.6 + stance * 0.5, 0, 0))
+		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, (0.4 * (1 - strike) - 1.5 * strike) * stance) * CFrame.Angles(lift, 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(-(math.pi / 2 + 0.75) * stance, 0, 0))
 	end
 end
 

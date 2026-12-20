@@ -47,16 +47,25 @@ function WaveConfig.SoldierCount(night)
 	return math.min(count, WaveConfig.MAX_SOLDIERS)
 end
 
--- Trại tham chiến: 1=Bắc 2=Đông 3=Nam 4=Tây.
-function WaveConfig.Gates(night)
-	if night < 8 then
-		return { 1 }
-	elseif night < 18 then
-		return { 1, 3 }
-	elseif night < 30 then
-		return { 1, 3, 2 }
+-- Số trại cùng xuất quân: đêm 1-10 một trại, đêm 11-20 hai trại, từ đêm 21 ba trại.
+function WaveConfig.GateCount(night)
+	return math.clamp(math.ceil(night / 10), 1, 3)
+end
+
+-- Bốc thăm trại tham chiến: 1=Bắc 2=Đông 3=Nam 4=Tây.
+function WaveConfig.PickGates(night, random)
+	local pool, gates = { 1, 2, 3, 4 }, {}
+	for _ = 1, WaveConfig.GateCount(night) do
+		table.insert(gates, table.remove(pool, random:NextInteger(1, #pool)))
 	end
-	return { 1, 3, 2, 4 }
+	table.sort(gates)
+	return gates
+end
+
+WaveConfig.BOSS_EVERY = 10
+
+function WaveConfig.HasBoss(night)
+	return night % WaveConfig.BOSS_EVERY == 0
 end
 
 -- Tỉ lệ từng loại lính theo đêm.
@@ -77,14 +86,14 @@ local function weightsFor(night)
 	return weights
 end
 
--- Danh sách lính của một đêm, đã trộn đều. Xe công thành đi kèm, không tính vào số lính.
+-- Danh sách lính của một đêm, đã trộn đều. Xe công thành và trùm đi kèm, không tính vào số lính.
 function WaveConfig.Compose(night)
 	local weights = weightsFor(night)
 	local total = 0
 	for _, entry in ipairs(weights) do
 		total = total + entry.weight
 	end
-	local eliteShare = math.clamp((night - 14) / 60, 0, 0.6) -- lính cao cấp từ đêm 15
+	local eliteShare = math.clamp((night - 14) / 50, 0, 0.7) -- lính cao cấp từ đêm 15
 	local list = {}
 	local credit, eliteCredit = {}, 0
 	for _ = 1, WaveConfig.SoldierCount(night) do
@@ -116,6 +125,9 @@ function WaveConfig.Compose(night)
 			table.insert(siege, "ArmoredRam")
 		end
 	end
+	if WaveConfig.HasBoss(night) then
+		table.insert(siege, "Giant")
+	end
 	return list, siege
 end
 
@@ -129,7 +141,7 @@ end
 -- Vàng hạ địch: đủ 100% tới đêm BOUNTY_FADE_NIGHT, rồi giảm đều còn BOUNTY_FINAL_SCALE ở đêm cuối.
 -- Số địch tăng mỗi đêm nên không giảm thì cuối trận sẽ thừa vàng.
 WaveConfig.BOUNTY_FADE_NIGHT = 20
-WaveConfig.BOUNTY_FINAL_SCALE = 0.1
+WaveConfig.BOUNTY_FINAL_SCALE = 0.05
 
 function WaveConfig.Bounty(base, night)
 	local fade = WaveConfig.BOUNTY_FADE_NIGHT

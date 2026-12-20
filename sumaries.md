@@ -40,9 +40,11 @@ Trước khi bấm Play, Studio trông trống. Đó là bình thường: bản 
 | :--- | :--- |
 | B | Đổi giữa thẻ Công trình và Quân lính |
 | 1–0 | Chọn ô trong thẻ đang mở |
-| Chuột trái | Đặt công trình hoặc lính, giữ và kéo để xây liên tiếp, bấm vào vật thể để xem và nâng cấp |
-| R | Xoay công trình |
-| X hoặc chuột phải | Hủy |
+| Chuột trái | Đặt công trình hoặc lính; giữ và kéo để xây liên tiếp; bấm vào vật thể để xem, nâng cấp, bán |
+| Giữ chuột trái rồi kéo khung | Chọn nhiều lính (giữ Shift để chọn thêm) |
+| Chuột phải khi đang chọn lính | Điều quân tới đó; giữ và kéo để chọn luôn hướng nhìn |
+| R | Xoay công trình 90°, hoặc xoay lính (sắp đặt hay đang chọn) 45° |
+| X | Hủy, bỏ chọn (chuột phải cũng hủy khi đang đặt) |
 | C / T | Điều chỉ huy / tập hợp toàn quân |
 | G / F | Đức Tin / Ban Phước |
 | WASD, Q/E, lăn chuột | Di chuyển, xoay, thu phóng camera |
@@ -63,7 +65,9 @@ Trước khi bấm Play, Studio trông trống. Đó là bình thường: bản 
 
 Lính cao cấp mạnh gấp 1,75 lần, mở khi Lâu Đài đạt cấp 3: Dân Binh Tự Vệ, Vệ Binh Trường Kích, Hiệp Sĩ Khiên Thép, Xạ Thủ Hoàng Gia, Kỵ Sĩ Thập Tự.
 
-Phe địch có thêm Xe Công Thành (400 máu, 50 sát thương công trình) từ đêm 5 và Xe Công Thành Bọc Thép (750 máu, 100 sát thương) từ đêm 20.
+Phe địch có thêm Xe Công Thành (400 máu, 50 sát thương công trình) từ đêm 5 và Xe Công Thành Bọc Thép (750 máu, 100 sát thương) từ đêm 20. Mỗi 10 đêm có một **Khổng Lồ** (850 máu, 32 sát thương, nhân theo đêm): đập đất trúng mọi lính và công trình quanh nó.
+
+Lính mới đặt quay mặt về trại địch đối diện. Lính còn sống ở lại qua các đêm, được hồi máu và về đúng vị trí, hướng đã đặt. Khi địch đã ra hết và chỉ còn vài tên, lính rảnh tự truy kích.
 
 ### Công trình
 
@@ -72,8 +76,10 @@ Phe địch có thêm Xe Công Thành (400 máu, 50 sát thương công trình) 
 | Tường gỗ / đá | 400 / 800 | 8 / 20 |
 | Cổng gỗ / đá | 500 / 1000 | 25 / 60 |
 | Tháp cung gỗ / đá | 300 / 600 | 60 / 160 |
+| Tháp máy bắn đá (3 cấp) | 700 / 900 / 1200 | 220, nâng 260 / 480 |
 
-- **Nhà Dân:** sinh vàng, tối đa 6 nhà.
+- **Tháp Máy Bắn Đá:** ném đá trúng cả nhóm địch, không bắn được địch áp sát.
+- **Nhà Dân:** sinh vàng và tăng giới hạn lính thêm 1 / 2 / 3 theo cấp, tối đa 10 nhà (tối đa +30 lính).
 - **Trường Cung Thủ:** 5 cấp, từ cấp 4 chọn nhánh Sát thương hoặc Tấn công nhanh.
 - **Trường Bộ Binh:** 5 cấp, từ cấp 4 chọn nhánh Tấn công hoặc Phòng thủ.
 
@@ -84,8 +90,8 @@ Phe địch có thêm Xe Công Thành (400 máu, 50 sát thương công trình) 
 | 1 | – | 1500 | 15 |
 | 2 | 300 | 2200 | 24 |
 | 3 | 800 | 3200 | 34 |
-| 4 | 2000 | 5000 | 46 |
-| 5 | 4500 | 9000 | 60 |
+| 4 | 1700 | 5000 | 46 |
+| 5 | 3500 | 9000 | 60 |
 
 ### Chỉ huy
 
@@ -96,7 +102,7 @@ Có 10 cấp, mỗi cấp giảm hồi chiêu.
 
 ### 50 đêm
 
-Đêm 1 có 10 lính. Mỗi đêm cộng thêm 1,25 lính (tới đêm 10), 1,5 (tới đêm 30), rồi 1,75 (tới đêm 50); đêm 50 có 86 lính. Máu và sát thương của địch tăng theo cùng tỉ lệ. Địch đến từ tối đa 4 trại quanh bản đồ. Thời tiết đổi ngẫu nhiên và chỉ ảnh hưởng hình ảnh.
+Đêm 1 có 10 lính. Mỗi đêm cộng thêm 1,25 lính (tới đêm 10), 1,5 (tới đêm 30), rồi 1,75 (tới đêm 50); đêm 50 có 86 lính. Máu và sát thương của địch tăng theo cùng tỉ lệ. Trại xuất quân được bốc thăm mỗi ngày và báo trước trên màn hình: 1 trại tới đêm 10, 2 trại tới đêm 20, sau đó 3 trại. Thời tiết đổi ngẫu nhiên và chỉ ảnh hưởng hình ảnh.
 
 ## 4. Sửa code
 
@@ -124,12 +130,15 @@ lua tests/run.lua
 
 ## 5. Tình trạng kiểm tra
 
-- 42/42 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
-- Đã chơi thử trong Roblox Studio: đêm 1–5 và đêm 19–20 (bản thử cho sẵn vàng), cùng màn hình thắng, thua, chơi lại. Chưa thử: đêm 21–50, âm thanh, nhiều người chơi, cảm ứng.
+- 50/50 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
+- Trận bot trong bộ test dùng hạt giống ngẫu nhiên cố định. Thử 4 hạt giống khác nhau: thắng 3, thua 1 (đêm 43).
+- Đã chơi thử trong Roblox Studio (bản thử cho sẵn vàng): công trình và lính mới, quây khung chọn, điều quân, xoay bằng R, Khổng Lồ, đêm quang và đêm mưa bão, lính ở lại sau đêm. Chưa thử: giữ chuột phải rồi kéo để chọn hướng, nghe âm thanh, đêm 21–50, nhiều người chơi, cảm ứng.
 
-## 6. Cân bằng vàng (đã áp dụng phương án A)
+## 6. Cân bằng vàng (phương án A)
 
-**Trạng thái:** đã chốt và áp dụng phương án A, 42/42 test đạt. Mới chơi thử vài đêm trong Roblox Studio (xem mục 5). Cột "Trước đây" là số cũ.
+**Cập nhật:** sau khi thêm 10 nhà dân, máy bắn đá, trùm và trại bốc thăm, các số sau đã đổi so với phương án A bên dưới: Nhà Dân 6/8/10 vàng; Lâu Đài cấp 4 và 5 giá 1700 và 3500; bounty còn 5% ở đêm 50; lính cao cấp của địch nhiều hơn một chút về cuối. Bot vẫn thắng 3/4 trận, nhưng khi đã mua hết nâng cấp (khoảng đêm 35) thì vàng lại dư: 12.000–16.000 lúc thắng. Cần thêm chỗ tiêu vàng cuối trận.
+
+**Trạng thái:** phương án A được chốt trước đợt cập nhật trên; các bảng dưới là số liệu lúc đó. Cột "Trước đây" là số cũ.
 
 **Mục tiêu:** người chơi đủ vàng để chơi nhưng phải cân nhắc từng lựa chọn xây dựng.
 

@@ -10,19 +10,27 @@ local GameState = ReplicatedStorage:WaitForChild("GameState")
 local NONE = {}
 local training = {} -- [nhóm lính] = thông số của nhà huấn luyện
 local faithLeft = 0
+local housing = 0
 
 function Buffs.RefreshTraining()
 	training = {}
+	housing = 0
 	for _, building in pairs(BuildingServer.Buildings) do
 		if building.config.trains then
 			training[building.config.trains] = building.stats
 		end
+		housing = housing + (building.stats.housing or 0)
 	end
 end
 BuildingServer.Changed:Connect(Buffs.RefreshTraining)
 
 local function faith(key)
 	return faithLeft > 0 and GameConfig.Skills.Faith[key] or 0
+end
+
+-- Số lính nuôi thêm được nhờ nhà dân.
+function Buffs.Housing()
+	return housing
 end
 
 function Buffs.UnitDamage(class)

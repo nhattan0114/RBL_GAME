@@ -5,6 +5,7 @@ local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local BuildingServer = require(script.Parent.BuildingServer)
+local Buffs = require(script.Parent.Buffs)
 local CastleServer = require(script.Parent.CastleServer)
 local CombatAI = require(script.Parent.CombatAI)
 local EconomyManager = require(script.Parent.EconomyManager)
@@ -14,6 +15,7 @@ local ArmyServer = {}
 
 local ROW = 8 -- số lính mỗi hàng khi tập hợp
 local SPACING = 3
+local MAX_GROUP = 200 -- số lính tối đa trong một lệnh
 
 local function isFinite(value)
 	return type(value) == "number" and value == value and math.abs(value) < 10000
@@ -38,22 +40,45 @@ local function validPoint(point)
 	return Vector3.new(point.X, 0, point.Z)
 end
 
--- Điểm trống gần `x, z` nhất trong bán kính 3 ô.
-local function nearestFree(x, z)
-	if isFree(x, z) then
+-- Điểm trống gần `x, z` nhất trong bán kính 3 ô, không trùng chỗ đã chia cho lính khác.
+local function nearestFree(x, z, taken)
+	local function usable(px, pz)
+		if not isFree(px, pz) then
+			return false
+		end
+		for _, spot in ipairs(taken) do
+			if math.abs(spot.X - px) < 2 and math.abs(spot.Z - pz) < 2 then
+				return false
+			end
+		end
+		return true
+	end
+	if usable(x, z) then
 		return Vector3.new(x, 0, z)
 	end
 	for ring = 1, 3 do
 		for dx = -ring, ring do
 			for dz = -ring, ring do
 				local px, pz = x + dx * GameConfig.GRID_SIZE, z + dz * GameConfig.GRID_SIZE
-				if math.max(math.abs(dx), math.abs(dz)) == ring and isFree(px, pz) then
+				if math.max(math.abs(dx), math.abs(dz)) == ring and usable(px, pz) then
 					return Vector3.new(px, 0, pz)
 				end
 			end
 		end
 	end
 	return nil
+end
+
+-- Hướng nhìn do client gửi, đã chuẩn hóa; nil nếu không hợp lệ.
+local function validFacing(facing)
+	if typeof(facing) ~= "Vector3" or not isFinite(facing.X) or not isFinite(facing.Z) then
+		return nil
+	end
+	local length = math.sqrt(facing.X * facing.X + facing.Z * facing.Z)
+	if length < 0.01 then
+		return nil
+	end
+	return Vector3.new(facing.X / length, 0, facing.Z / length)
 end
 
 local function ownedSoldiers(player)
@@ -80,7 +105,28 @@ local function ownUnit(player, model)
 	return nil
 end
 
-function ArmyServer.Buy(player, typeName, point)
+-- Lọc danh sách model client gửi lên: chỉ giữ quân của chính người chơi, mỗi lính một lần.
+local function ownUnits(player, models)
+	local units, seen = {}, {}
+	if typeof(models) ~= "table" then
+		return units
+	end
+	for index = 1, MAX_GROUP do
+		local unit = models[index] ~= nil and ownUnit(player, models[index])
+		if unit and not seen[unit] then
+			seen[unit] = true
+			table.insert(units, unit)
+		end
+	end
+	return units
+end
+
+-- Số lính tối đa mỗi người: theo cấp Lâu Đài, cộng thêm từ nhà dân.
+function ArmyServer.Cap()
+	return CastleServer.Stats().armyCap + Buffs.Housing()
+end
+
+function ArmyServer.Buy(player, typeName, point, facing)
 	local config = type(typeName) == "string" and UnitConfig.Types[typeName]
 	if not config or not config.cost then
 		return false, "Yêu cầu không hợp lệ"
@@ -92,44 +138,24 @@ function ArmyServer.Buy(player, typeName, point)
 	if not position then
 		return false, reason
 	end
-	local cap = CastleServer.Stats().armyCap
+	local cap = ArmyServer.Cap()
 	if #ownedSoldiers(player) >= cap then
-		return false, "Đã đủ " .. cap .. " lính, hãy nâng cấp Lâu Đài"
+		return false, "Đã đủ " .. cap .. " lính, hãy xây Nhà Dân hoặc nâng cấp Lâu Đài"
 	end
 	if not EconomyManager.TrySpend(player, config.cost) then
 		return false, "Không đủ vàng"
 	end
-	local unit = CombatAI.Spawn("Ally", typeName, position, { home = position, owner = player })
+	local unit = CombatAI.Spawn("Ally", typeName, position, {
+		home = position, owner = player, facing = validFacing(facing) or GridUtil.CampFacing(position),
+	})
 	Effects.Play("Recruit", { position = position })
 	ArmyServer.PublishCounts()
 	return true, unit
 end
 
-function ArmyServer.Move(player, model, point)
-	local unit = ownUnit(player, model)
-	if not unit then
-		return false, "Đây không phải lính của bạn"
-	end
-	local position, reason = validPoint(point)
-	if not position then
-		return false, reason
-	end
-	CombatAI.SetHome(unit, position)
-	Effects.Play("Order", { position = position })
-	return true
-end
-
--- Tập hợp toàn quân quanh một điểm: bộ binh hàng trước (phía xa Lâu Đài), cung thủ hàng sau.
-function ArmyServer.Rally(player, point)
-	local center, reason = validPoint(point)
-	if not center then
-		return false, reason
-	end
-	local soldiers = ownedSoldiers(player)
-	if #soldiers == 0 then
-		return false, "Bạn chưa có lính nào"
-	end
-	table.sort(soldiers, function(a, b)
+-- Xếp đội hình nhìn về `facing`: bộ binh hàng trước, cung thủ hàng sau. `center` là giữa hàng đầu.
+local function formUp(units, center, facing)
+	table.sort(units, function(a, b)
 		local ar, br = a.config.ranged and 1 or 0, b.config.ranged and 1 or 0
 		if ar ~= br then
 			return ar < br
@@ -139,31 +165,75 @@ function ArmyServer.Rally(player, point)
 		end
 		return a.id < b.id
 	end)
-	-- Hướng ra ngoài theo trục chính, để hàng quân song song với tường.
-	local ox, oz = 0, center.Z > 0 and 1 or -1
-	if math.abs(center.X) > math.abs(center.Z) then
-		ox, oz = center.X > 0 and 1 or -1, 0
-	end
-	for index, unit in ipairs(soldiers) do
+	local taken = {}
+	for index, unit in ipairs(units) do
 		local row = math.floor((index - 1) / ROW)
-		local inRow = math.min(ROW, #soldiers - row * ROW)
+		local inRow = math.min(ROW, #units - row * ROW)
 		local side = ((index - 1) % ROW - (inRow - 1) / 2) * SPACING
 		local back = -row * SPACING
-		local home = nearestFree(center.X + ox * back + oz * side, center.Z + oz * back + ox * side)
-		CombatAI.SetHome(unit, home or center)
+		local home = nearestFree(center.X + facing.X * back - facing.Z * side, center.Z + facing.Z * back + facing.X * side, taken)
+		home = home or center
+		table.insert(taken, home)
+		CombatAI.SetHome(unit, home, facing)
 	end
+end
+
+-- Điều một hoặc nhiều lính tới `point`, đứng nhìn về `facing` (mặc định: trại địch đối diện).
+function ArmyServer.Move(player, models, point, facing)
+	local units = ownUnits(player, models)
+	if #units == 0 then
+		return false, "Chưa chọn lính nào của bạn"
+	end
+	local position, reason = validPoint(point)
+	if not position then
+		return false, reason
+	end
+	formUp(units, position, validFacing(facing) or GridUtil.CampFacing(position))
+	Effects.Play("Order", { position = position })
+	return true
+end
+
+-- Cho lính đứng tại chỗ quay mặt về một hướng.
+function ArmyServer.Face(player, models, facing)
+	local units = ownUnits(player, models)
+	local direction = validFacing(facing)
+	if #units == 0 or not direction then
+		return false, "Yêu cầu không hợp lệ"
+	end
+	for _, unit in ipairs(units) do
+		unit.homeFacing = direction
+	end
+	return true
+end
+
+-- Tập hợp toàn quân quanh một điểm.
+function ArmyServer.Rally(player, point, facing)
+	local center, reason = validPoint(point)
+	if not center then
+		return false, reason
+	end
+	local soldiers = ownedSoldiers(player)
+	if #soldiers == 0 then
+		return false, "Bạn chưa có lính nào"
+	end
+	formUp(soldiers, center, validFacing(facing) or GridUtil.CampFacing(center))
 	Effects.Play("Order", { position = center })
 	return true
 end
 
-function ArmyServer.Dismiss(player, model)
-	local unit = ownUnit(player, model)
-	if not unit or not unit.config.cost then
+function ArmyServer.Dismiss(player, models)
+	local refund, count = 0, 0
+	for _, unit in ipairs(ownUnits(player, models)) do
+		if unit.config.cost then
+			refund = refund + math.floor(unit.config.cost * GameConfig.DISMISS_REFUND * unit.health / unit.maxHealth)
+			count = count + 1
+			CombatAI.Remove(unit)
+		end
+	end
+	if count == 0 then
 		return false, "Không thể cho giải ngũ"
 	end
-	local refund = math.floor(unit.config.cost * GameConfig.DISMISS_REFUND * unit.health / unit.maxHealth)
 	EconomyManager.Add(player, refund)
-	CombatAI.Remove(unit)
 	ArmyServer.PublishCounts()
 	return true, refund
 end

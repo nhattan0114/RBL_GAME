@@ -1,4 +1,4 @@
--- Các khối hình trơn dùng để dựng model: hộp, trụ đứng, cầu, elip, nón, mái dốc.
+-- Các khối hình trơn dùng để dựng model: hộp, trụ đứng, cầu, elip, nón, chóp, mái dốc, đầu nhân vật.
 -- Mọi hàm trả về Part đã neo. cframe là tâm khối, trừ Cone (tâm đáy).
 local Shapes = {}
 
@@ -44,6 +44,32 @@ function Shapes.Egg(parent, name, size, cframe, color, material)
 	mesh.MeshType = Enum.MeshType.Sphere
 	mesh.Parent = part
 	return part
+end
+
+-- Đầu nhân vật kiểu Roblox cổ điển kèm khuôn mặt, nhìn về -Z.
+function Shapes.Head(parent, name, height, cframe, color, faceless)
+	local part = finish(Instance.new("Part"), parent, name, Vector3.new(height * 2, height, height), cframe, color)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Head
+	mesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	mesh.Parent = part
+	if not faceless then
+		local face = Instance.new("Decal")
+		face.Name = "Face"
+		face.Face = Enum.NormalId.Front
+		face.Texture = "rbxasset://textures/face.png"
+		face.Parent = part
+	end
+	return part
+end
+
+-- Chóp bốn mặt, đáy vuông. cframe là tâm đáy.
+function Shapes.Pyramid(parent, name, width, height, cframe, color, material)
+	local half = Vector3.new(width / 2, height, width / 2)
+	for index = 0, 3 do
+		finish(Instance.new("CornerWedgePart"), parent, name, half,
+			cframe * CFrame.Angles(0, index * math.pi / 2, 0) * CFrame.new(-width / 4, height / 2, width / 4), color, material)
+	end
 end
 
 -- Nêm: mặt đứng ở phía +Z, dốc xuống phía -Z.

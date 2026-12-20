@@ -53,6 +53,14 @@ function GridUtil.IsBuildable(cx, cz)
 	return true
 end
 
+-- Hướng nhìn mặc định của lính: về phía trại địch đối diện với chỗ đứng.
+function GridUtil.CampFacing(pos)
+	if math.abs(pos.X) > math.abs(pos.Z) then
+		return Vector3.new(pos.X > 0 and 1 or -1, 0, 0)
+	end
+	return Vector3.new(0, 0, pos.Z > 0 and 1 or -1)
+end
+
 -- Khoảng cách từ một điểm tới mép Lâu Đài.
 function GridUtil.DistanceToKeep(pos)
 	local half = (GameConfig.KEEP_HALF_CELLS + 0.5) * GRID

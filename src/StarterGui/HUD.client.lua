@@ -137,7 +137,10 @@ local function refreshTop()
 	startButton.Visible = phase == "Build"
 	if phase == "Build" then
 		nightLabel.Text = "Ngày " .. (night + 1) .. "/" .. total .. "  ·  " .. (GameState:GetAttribute("TimeLeft") or 0) .. " giây  ·  " .. weather
-		previewLabel.Text = "Đêm nay: " .. (GameState:GetAttribute("NextSoldiers") or 0) .. " lính từ trại " .. (GameState:GetAttribute("NextGates") or "")
+		local siege = GameState:GetAttribute("NextSiege") or 0
+		previewLabel.Text = (GameState:GetAttribute("NextSoldiers") or 0) .. " lính · trại " .. (GameState:GetAttribute("NextGates") or "")
+			.. (siege > 0 and " · " .. siege .. " xe công thành" or "")
+			.. (GameState:GetAttribute("NextBoss") and " · 👹 Khổng Lồ" or "")
 	else
 		nightLabel.Text = "Đêm " .. night .. "/" .. total .. "  ·  " .. weather
 		previewLabel.Text = "Còn " .. (GameState:GetAttribute("EnemiesLeft") or 0) .. " địch"
@@ -167,7 +170,7 @@ local function refreshGold()
 	refreshKeep()
 end
 
-for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Weather", "NextSoldiers", "NextGates" }) do
+for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Weather", "NextSoldiers", "NextGates", "NextSiege", "NextBoss" }) do
 	GameState:GetAttributeChangedSignal(name):Connect(refreshTop)
 end
 GameState:GetAttributeChangedSignal("Phase"):Connect(refreshMenu)

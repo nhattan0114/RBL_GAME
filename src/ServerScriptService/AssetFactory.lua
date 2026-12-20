@@ -10,20 +10,24 @@ local Shapes = require(script.Parent.Shapes)
 local AssetFactory = {}
 
 local M = Enum.Material
-local STONE = Color3.fromRGB(168, 163, 154)
-local DARK_STONE = Color3.fromRGB(124, 120, 114)
-local WOOD = Color3.fromRGB(139, 98, 61)
-local DARK_WOOD = Color3.fromRGB(92, 64, 42)
+local STONE = Color3.fromRGB(160, 164, 170)
+local DARK_STONE = Color3.fromRGB(122, 127, 135)
+local LIGHT_STONE = Color3.fromRGB(184, 188, 193)
+local WOOD = Color3.fromRGB(140, 92, 58)
+local DARK_WOOD = Color3.fromRGB(96, 62, 40)
+local LIGHT_WOOD = Color3.fromRGB(206, 160, 110)
+local LEATHER = Color3.fromRGB(122, 80, 50)
+local HOOD_GREEN = Color3.fromRGB(62, 118, 62)
 local THATCH = Color3.fromRGB(196, 160, 92)
 local PLASTER = Color3.fromRGB(232, 217, 186)
 local ROOF_RED = Color3.fromRGB(166, 78, 54)
-local ROOF_BLUE = Color3.fromRGB(58, 90, 152)
+local ROOF_BLUE = Color3.fromRGB(52, 112, 196)
 local ROOF_GREEN = Color3.fromRGB(72, 112, 78)
 local STEEL = Color3.fromRGB(198, 204, 212)
 local IRON = Color3.fromRGB(84, 86, 92)
 local GOLD = Color3.fromRGB(236, 190, 82)
-local SKIN = Color3.fromRGB(232, 190, 154)
-local ALLY_CLOTH = Color3.fromRGB(52, 98, 186)
+local SKIN = Color3.fromRGB(240, 200, 160)
+local ALLY_CLOTH = Color3.fromRGB(42, 98, 200)
 
 -- Màu viền theo cấp công trình.
 local TRIM_COLORS = {
@@ -72,49 +76,95 @@ local function makeSolid(model, config)
 	part.CanQuery = false
 end
 
--- Cung thủ đứng trên tháp, "Turret" là cây cung xoay theo mục tiêu.
+-- Cung thủ đứng trên tháp. Client xoay cả khối "Shooter" về phía mục tiêu theo part "Turret".
+local function newShooter(model, y)
+	local shooter = Instance.new("Model")
+	shooter.Name = "Shooter"
+	local pivot = Shapes.Box(shooter, "Turret", Vector3.new(0.2, 0.2, 0.2), CFrame.new(0, y, 0), WOOD)
+	pivot.Transparency = 1
+	shooter.PrimaryPart = pivot
+	shooter.Parent = model
+	return shooter
+end
+
 local function towerArcher(model, y)
-	Shapes.Cylinder(model, "Guard", 1.1, 1.8, CFrame.new(0, y + 0.9, 0), ALLY_CLOTH, M.Fabric)
-	Shapes.Ball(model, "Guard", 0.95, CFrame.new(0, y + 2.2, 0), SKIN)
-	Shapes.Egg(model, "Guard", Vector3.new(1.15, 0.8, 1.15), CFrame.new(0, y + 2.5, 0), STEEL, M.Metal)
-	Shapes.Box(model, "Turret", Vector3.new(0.25, 0.25, 2.6), CFrame.new(0, y + 1.5, 0), DARK_WOOD, M.Wood)
+	local guard = newShooter(model, y)
+	local at = function(x, height, z)
+		return CFrame.new(x, y + height, z)
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Box(guard, "Leg", Vector3.new(0.5, 1.1, 0.55), at(side * 0.28, 0.55, 0), DARK_WOOD)
+		Shapes.Box(guard, "Sleeve", Vector3.new(0.45, 0.45, 1.1), at(side * 0.72, 2, -0.4), LEATHER)
+	end
+	Shapes.Box(guard, "Body", Vector3.new(1.1, 1.3, 0.65), at(0, 1.75, 0), LEATHER)
+	Shapes.Box(guard, "Belt", Vector3.new(1.14, 0.2, 0.69), at(0, 1.25, 0), ALLY_CLOTH)
+	Shapes.Head(guard, "Head", 0.72, at(0, 2.85, 0), SKIN)
+	Shapes.Egg(guard, "Hood", Vector3.new(1.12, 1.15, 1.1), at(0, 2.92, 0.17), HOOD_GREEN, M.Fabric)
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Box(guard, "Bow", Vector3.new(0.14, 1.25, 0.16),
+			at(-0.72, 2 + side * 0.55, -0.95) * CFrame.Angles(side * 0.35, 0, 0), WOOD, M.Wood)
+	end
+	Shapes.Cylinder(guard, "Arrow", 0.08, 1.7, at(-0.72, 2, -0.6) * CFrame.Angles(math.rad(90), 0, 0), LIGHT_WOOD, M.Wood)
 end
 
 local function flag(model, x, y, z, color)
-	Shapes.Cylinder(model, "Pole", 0.25, 4, CFrame.new(x, y + 2, z), DARK_WOOD, M.Wood)
-	Shapes.Ball(model, "PoleTip", 0.45, CFrame.new(x, y + 4.1, z), GOLD, M.Metal)
-	Shapes.Box(model, "Flag", Vector3.new(0.1, 1.4, 2.2), CFrame.new(x, y + 3.2, z + 1.2), color, M.Fabric)
+	Shapes.Cylinder(model, "Pole", 0.22, 4, CFrame.new(x, y + 2, z), DARK_WOOD, M.Wood)
+	Shapes.Ball(model, "PoleTip", 0.4, CFrame.new(x, y + 4.1, z), GOLD, M.Metal)
+	Shapes.Box(model, "Flag", Vector3.new(0.1, 1.1, 1.5), CFrame.new(x, y + 3.3, z + 0.8), color, M.Fabric)
+	-- Đuôi cờ xẻ đôi.
+	Shapes.Wedge(model, "FlagTail", Vector3.new(0.1, 0.55, 0.7), CFrame.new(x, y + 3.58, z + 1.9) * CFrame.Angles(math.pi, 0, 0), color, M.Fabric)
+	Shapes.Wedge(model, "FlagTail", Vector3.new(0.1, 0.55, 0.7), CFrame.new(x, y + 3.02, z + 1.9) * CFrame.Angles(0, math.pi, 0), color, M.Fabric)
+end
+
+-- Tường dài 1 ô gồm 4 nhánh từ tâm ra mép ô. BuildingServer chỉ giữ lại nhánh nối với ô bên cạnh.
+-- buildArm(nhánh, at): at(x, y, d) là điểm cách tâm `d` studs dọc theo nhánh.
+local function wallArms(model, buildArm)
+	for index, name in ipairs({ "ArmN", "ArmW", "ArmS", "ArmE" }) do
+		local arm = Instance.new("Model")
+		arm.Name = name
+		local turn = CFrame.Angles(0, (index - 1) * math.pi / 2, 0)
+		buildArm(arm, function(x, y, d)
+			return turn * CFrame.new(x, y, -d)
+		end)
+		arm.Parent = model
+	end
+end
+
+-- Hàng cọc nhọn, hai nẹp gỗ ngang đóng đinh sắt.
+local function palisadeArm(height)
+	return function(arm, at)
+		for index, d in ipairs({ 0.5, 1.5 }) do
+			local top = height + (index == 1 and 0.35 or 0)
+			local tone = index == 1 and WOOD or WOOD:Lerp(DARK_WOOD, 0.35)
+			Shapes.Cylinder(arm, "Log", 1.04, top, at(0, top / 2, d), tone, M.Wood)
+			Shapes.Cylinder(arm, "LogTip", 0.78, 0.45, at(0, top + 0.22, d), LIGHT_WOOD, M.Wood)
+			Shapes.Cylinder(arm, "LogTip", 0.4, 0.45, at(0, top + 0.6, d), LIGHT_WOOD, M.Wood)
+		end
+		for _, y in ipairs({ height * 0.3, height * 0.76 }) do
+			Shapes.Box(arm, "Plank", Vector3.new(1.36, 0.62, 2), at(0, y, 1), DARK_WOOD, M.Wood)
+			Shapes.Cylinder(arm, "Bolt", 0.24, 1.5, at(0, y, 1) * CFrame.Angles(0, 0, math.rad(90)), IRON, M.Metal)
+		end
+	end
 end
 
 function builders.WoodWall(model)
-	Shapes.Box(model, "Base", Vector3.new(3.9, 5.4, 3.9), CFrame.new(0, 2.7, 0), DARK_WOOD, M.Wood)
-	for ix = -1, 1 do
-		for iz = -1, 1 do
-			if ix ~= 0 or iz ~= 0 then
-				local height = 6.6 + ((ix * 2 + iz + 3) % 3) * 0.3
-				local x, z = ix * 1.33, iz * 1.33
-				Shapes.Cylinder(model, "Log", 1.34, height, CFrame.new(x, height / 2, z), WOOD, M.Wood)
-				Shapes.Egg(model, "LogTip", Vector3.new(1.34, 1.9, 1.34), CFrame.new(x, height, z), THATCH, M.Wood)
-			end
-		end
-	end
-	Shapes.Box(model, "Rope", Vector3.new(4.14, 0.35, 4.14), CFrame.new(0, 4.9, 0), DARK_WOOD, M.Fabric)
+	wallArms(model, palisadeArm(6))
 end
 
-local function merlons(model, half, y, size)
-	for _, x in ipairs({ -half, half }) do
-		for _, z in ipairs({ -half, half }) do
-			Shapes.Box(model, "Merlon", Vector3.new(size, 1.4, size), CFrame.new(x, y + 0.7, z), STONE, M.Cobblestone)
-			Shapes.Box(model, "MerlonCap", Vector3.new(size + 0.2, 0.22, size + 0.2), CFrame.new(x, y + 1.5, z), DARK_STONE, M.Slate)
-		end
-	end
-end
-
+-- Tường gạch đá thấp có lỗ châu mai hai bên.
 function builders.StoneWall(model)
-	Shapes.Box(model, "Base", Vector3.new(4, 7.2, 4), CFrame.new(0, 3.6, 0), STONE, M.Cobblestone)
-	Shapes.Box(model, "Plinth", Vector3.new(4.36, 1.1, 4.36), CFrame.new(0, 0.55, 0), DARK_STONE, M.Slate)
-	Shapes.Box(model, "Cornice", Vector3.new(4.36, 0.45, 4.36), CFrame.new(0, 7.2, 0), DARK_STONE, M.Slate)
-	merlons(model, 1.4, 7.4, 1.1)
+	Shapes.Box(model, "Core", Vector3.new(2.6, 5.4, 2.6), CFrame.new(0, 2.7, 0), STONE, M.Concrete)
+	wallArms(model, function(arm, at)
+		Shapes.Box(arm, "Body", Vector3.new(2.6, 5.4, 2), at(0, 2.7, 1), STONE, M.Concrete)
+		Shapes.Box(arm, "Plinth", Vector3.new(3, 0.8, 2), at(0, 0.4, 1), DARK_STONE, M.Concrete)
+		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.2), at(0, 1.6, 0.8), LIGHT_STONE, M.Concrete)
+		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 0.9), at(0, 2.8, 1.5), DARK_STONE, M.Concrete)
+		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.1), at(0, 4, 0.7), LIGHT_STONE, M.Concrete)
+		Shapes.Box(arm, "Ledge", Vector3.new(3, 0.4, 2), at(0, 5.3, 1), LIGHT_STONE, M.Concrete)
+		for _, x in ipairs({ -1.05, 1.05 }) do
+			Shapes.Box(arm, "Merlon", Vector3.new(0.9, 1.2, 1.2), at(x, 6.1, 1), x < 0 and STONE or LIGHT_STONE, M.Concrete)
+		end
+	end)
 end
 
 -- Cổng không va chạm vật lý để quân ta đi xuyên; địch bị chặn bởi lưới ở server
@@ -129,75 +179,157 @@ local function gateZone(model)
 	modifier.Parent = zone
 end
 
-function builders.WoodGate(model)
-	for _, x in ipairs({ -1.55, 1.55 }) do
-		for _, z in ipairs({ -1.3, 1.3 }) do
-			Shapes.Cylinder(model, "Post", 0.9, 8.6, CFrame.new(x, 4.3, z), WOOD, M.Wood)
-			Shapes.Egg(model, "PostTip", Vector3.new(0.9, 1.3, 0.9), CFrame.new(x, 8.6, z), THATCH, M.Wood)
-		end
+-- Cờ treo, đuôi nhọn. cframe: giữa mép trên, mặt cờ hướng ra -Z.
+local function banner(model, cframe, width, height)
+	Shapes.Box(model, "Banner", Vector3.new(width, height, 0.1), cframe * CFrame.new(0, -height / 2, 0), ALLY_CLOTH, M.Fabric)
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Wedge(model, "BannerTip", Vector3.new(0.1, width * 0.45, width / 2),
+			cframe * CFrame.new(side * width / 4, -height - width * 0.225, 0)
+				* CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.Angles(math.pi, 0, 0), ALLY_CLOTH, M.Fabric)
 	end
-	Shapes.Box(model, "Lintel", Vector3.new(4.1, 0.8, 3.6), CFrame.new(0, 7.2, 0), DARK_WOOD, M.Wood)
-	Shapes.Gable(model, "Roof", Vector3.new(4.6, 1.5, 4.6), CFrame.new(0, 8.8, 0), THATCH, M.Fabric)
-	Shapes.Box(model, "Door", Vector3.new(2.3, 6.6, 0.5), CFrame.new(0, 3.4, 0), WOOD, M.WoodPlanks)
-	Shapes.Box(model, "Banner", Vector3.new(1.3, 1.8, 0.1), CFrame.new(0, 6.6, -1.95), ALLY_CLOTH, M.Fabric)
+	Shapes.Cylinder(model, "BannerRod", 0.2, width + 0.4, cframe * CFrame.Angles(0, 0, math.rad(90)), DARK_WOOD, M.Wood)
+end
+
+function builders.WoodGate(model)
+	for _, x in ipairs({ -1.6, 1.6 }) do
+		Shapes.Box(model, "Post", Vector3.new(0.85, 8.6, 0.95), CFrame.new(x, 4.3, 0), WOOD, M.Wood)
+		Shapes.Pyramid(model, "PostTip", 0.95, 1, CFrame.new(x, 8.6, 0), LIGHT_WOOD, M.Wood)
+		Shapes.Box(model, "PostBand", Vector3.new(0.95, 0.3, 1.05), CFrame.new(x, 5.6, 0), IRON, M.Metal)
+	end
+	Shapes.Box(model, "Lintel", Vector3.new(4.2, 0.8, 1.2), CFrame.new(0, 7.5, 0), DARK_WOOD, M.Wood)
+	Shapes.Box(model, "Door", Vector3.new(2.4, 6.8, 0.5), CFrame.new(0, 3.5, 0), WOOD, M.WoodPlanks)
+	for _, z in ipairs({ -0.7, 0.7 }) do
+		banner(model, CFrame.new(0, 7.8, z), 1.4, 1.6)
+	end
 	gateZone(model)
 end
 
 function builders.StoneGate(model)
 	for _, x in ipairs({ -1.6, 1.6 }) do
-		Shapes.Box(model, "Pillar", Vector3.new(0.9, 8, 4), CFrame.new(x, 4, 0), STONE, M.Cobblestone)
-		Shapes.Cylinder(model, "Column", 1.1, 9, CFrame.new(x, 4.5, -1.9), DARK_STONE, M.Slate)
-		Shapes.Cylinder(model, "Column", 1.1, 9, CFrame.new(x, 4.5, 1.9), DARK_STONE, M.Slate)
+		Shapes.Box(model, "Pillar", Vector3.new(0.9, 8, 3.2), CFrame.new(x, 4, 0), STONE, M.Concrete)
+		Shapes.Box(model, "PillarFoot", Vector3.new(1, 1, 3.6), CFrame.new(x, 0.5, 0), DARK_STONE, M.Concrete)
+		for index, y in ipairs({ 2.2, 4.2, 6.2 }) do
+			Shapes.Box(model, "Brick", Vector3.new(0.98, 1, index % 2 == 0 and 3.3 or 2.2), CFrame.new(x, y, 0),
+				index % 2 == 0 and LIGHT_STONE or DARK_STONE, M.Concrete)
+		end
 	end
-	Shapes.Box(model, "Arch", Vector3.new(4.2, 1.6, 4.2), CFrame.new(0, 8.2, 0), STONE, M.Cobblestone)
-	Shapes.Box(model, "Cornice", Vector3.new(4.5, 0.4, 4.5), CFrame.new(0, 9.1, 0), DARK_STONE, M.Slate)
-	merlons(model, 1.5, 9.3, 1.1)
+	Shapes.Box(model, "Arch", Vector3.new(4.1, 1.5, 3.3), CFrame.new(0, 8.1, 0), STONE, M.Concrete)
+	Shapes.Box(model, "Cornice", Vector3.new(4.2, 0.4, 3.7), CFrame.new(0, 8.9, 0), LIGHT_STONE, M.Concrete)
+	for _, x in ipairs({ -1.4, 0, 1.4 }) do
+		for _, z in ipairs({ -1.3, 1.3 }) do
+			Shapes.Box(model, "Merlon", Vector3.new(0.85, 1.1, 0.8), CFrame.new(x, 9.6, z), STONE, M.Concrete)
+		end
+	end
 	Shapes.Box(model, "Door", Vector3.new(2.4, 7.2, 0.4), CFrame.new(0, 3.7, 0), IRON, M.DiamondPlate)
-	for _, z in ipairs({ -2.2, 2.2 }) do
-		Shapes.Box(model, "Banner", Vector3.new(1.3, 2.4, 0.1), CFrame.new(0, 7.6, z), ALLY_CLOTH, M.Fabric)
+	for _, z in ipairs({ -1.75, 1.75 }) do
+		banner(model, CFrame.new(0, 8.6, z), 1.4, 2)
 	end
 	gateZone(model)
 end
 
+-- Chòi canh hở bốn chân, giằng chéo, cờ xanh treo trước. Dưới chân có hàng cọc nối với tường hai bên.
 function builders.WoodTower(model)
-	for _, x in ipairs({ -1.5, 1.5 }) do
-		for _, z in ipairs({ -1.5, 1.5 }) do
-			Shapes.Cylinder(model, "Leg", 0.75, 14, CFrame.new(x, 7, z), WOOD, M.Wood)
+	for _, x in ipairs({ -1.55, 1.55 }) do
+		for _, z in ipairs({ -1.55, 1.55 }) do
+			Shapes.Box(model, "Leg", Vector3.new(0.75, 9, 0.75), CFrame.new(x, 4.5, z), WOOD, M.Wood)
+			Shapes.Box(model, "Boot", Vector3.new(1, 1, 1), CFrame.new(x, 0.5, z), DARK_WOOD, M.Wood)
+			Shapes.Box(model, "RailPost", Vector3.new(0.55, 2.2, 0.55), CFrame.new(x * 1.2, 10.1, z * 1.2), WOOD, M.Wood)
 		end
 	end
-	for index, y in ipairs({ 2.4, 5.8 }) do
-		local angle = math.rad(index % 2 == 0 and 45 or -45)
-		for _, side in ipairs({ -1.5, 1.5 }) do
-			Shapes.Cylinder(model, "Brace", 0.35, 4.2, CFrame.new(0, y, side) * CFrame.Angles(0, 0, angle), DARK_WOOD, M.Wood)
-			Shapes.Cylinder(model, "Brace", 0.35, 4.2, CFrame.new(side, y, 0) * CFrame.Angles(angle, 0, 0), DARK_WOOD, M.Wood)
+	for index = 0, 3 do
+		local turn = CFrame.Angles(0, index * math.pi / 2, 0)
+		for _, lean in ipairs({ -1, 1 }) do
+			Shapes.Box(model, "Brace", Vector3.new(0.35, 4, 0.25), turn * CFrame.new(0, 6.9, -1.6 - lean * 0.06) * CFrame.Angles(0, 0, lean * 0.8), DARK_WOOD, M.Wood)
+		end
+		Shapes.Box(model, "Beam", Vector3.new(4.2, 0.45, 0.45), turn * CFrame.new(0, 8.5, -1.75), DARK_WOOD, M.Wood)
+		Shapes.Box(model, "Rail", Vector3.new(4, 0.3, 0.3), turn * CFrame.new(0, 10.9, -1.86), WOOD, M.Wood)
+		Shapes.Box(model, "Rail", Vector3.new(4, 0.3, 0.3), turn * CFrame.new(0, 10, -1.86), WOOD, M.Wood)
+	end
+	Shapes.Box(model, "Platform", Vector3.new(4.4, 0.4, 4.4), CFrame.new(0, 8.9, 0), WOOD:Lerp(LIGHT_WOOD, 0.3), M.WoodPlanks)
+	for _, side in ipairs({ 0, math.pi }) do
+		banner(model, CFrame.Angles(0, side, 0) * CFrame.new(0, 9.1, -2.15), 1.4, 2.1)
+	end
+	towerArcher(model, 9.1)
+	wallArms(model, palisadeArm(5.2))
+end
+
+-- Phần thân tháp đá vuông: gạch góc so le, khe bắn tên, gờ và lỗ châu mai trên đỉnh.
+local function stoneKeep(model, side, height)
+	local half = side / 2
+	Shapes.Box(model, "Body", Vector3.new(side, height, side), CFrame.new(0, height / 2, 0), STONE, M.Concrete)
+	Shapes.Box(model, "Foot", Vector3.new(side + 0.5, 0.9, side + 0.5), CFrame.new(0, 0.45, 0), DARK_STONE, M.Concrete)
+	local rows = math.floor((height - 1.2) / 1.5)
+	for row = 1, rows do
+		local long = row % 2 == 0
+		for _, x in ipairs({ -1, 1 }) do
+			for _, z in ipairs({ -1, 1 }) do
+				Shapes.Box(model, "Quoin", Vector3.new(long and 1.3 or 0.8, 0.95, long and 0.8 or 1.3),
+					CFrame.new(x * (half - (long and 0.57 or 0.32)), 0.5 + row * 1.5, z * (half - (long and 0.32 or 0.57))),
+					(row + x) % 3 == 0 and DARK_STONE or LIGHT_STONE, M.Concrete)
+			end
 		end
 	end
-	Shapes.Box(model, "Platform", Vector3.new(4.6, 0.5, 4.6), CFrame.new(0, 9.2, 0), DARK_WOOD, M.WoodPlanks)
-	for _, side in ipairs({ -2.1, 2.1 }) do
-		Shapes.Box(model, "Rail", Vector3.new(4.4, 1.1, 0.25), CFrame.new(0, 10, side), WOOD, M.WoodPlanks)
-		Shapes.Box(model, "Rail", Vector3.new(0.25, 1.1, 4.4), CFrame.new(side, 10, 0), WOOD, M.WoodPlanks)
+	local top = side + 0.9
+	Shapes.Box(model, "Corbel", Vector3.new(side + 0.45, 0.5, side + 0.45), CFrame.new(0, height - 0.1, 0), DARK_STONE, M.Concrete)
+	Shapes.Box(model, "Deck", Vector3.new(top, 0.6, top), CFrame.new(0, height + 0.4, 0), STONE, M.Concrete)
+	for index = 0, 3 do
+		local turn = CFrame.Angles(0, index * math.pi / 2, 0)
+		Shapes.Box(model, "Parapet", Vector3.new(top, 0.6, 0.6), turn * CFrame.new(0, height + 0.9, -top / 2 + 0.3), STONE, M.Concrete)
+		local count = math.floor(top / 1.6)
+		for slot = 0, count - 1 do
+			Shapes.Box(model, "Merlon", Vector3.new(0.9, 0.9, 0.7),
+				turn * CFrame.new(-top / 2 + 0.45 + slot * (top - 0.9) / math.max(count - 1, 1) * 0.999, height + 1.6, -top / 2 + 0.33),
+				(slot + index) % 2 == 0 and LIGHT_STONE or STONE, M.Concrete)
+		end
 	end
-	towerArcher(model, 9.4)
-	Shapes.Gable(model, "Roof", Vector3.new(5.2, 2.4, 5.4), CFrame.new(0, 13.6, 0), THATCH, M.Fabric)
 end
 
 function builders.StoneTower(model)
-	Shapes.Cylinder(model, "Foot", 4.7, 1.6, CFrame.new(0, 0.8, 0), DARK_STONE, M.Slate)
-	Shapes.Cylinder(model, "Body", 4, 10.5, CFrame.new(0, 5.25, 0), STONE, M.Cobblestone)
-	Shapes.Cylinder(model, "Belt", 4.2, 0.4, CFrame.new(0, 5.6, 0), DARK_STONE, M.Slate)
+	stoneKeep(model, 3.5, 10)
 	for index = 0, 3 do
 		local turn = CFrame.Angles(0, index * math.pi / 2, 0)
-		Shapes.Box(model, "Slit", Vector3.new(0.35, 1.6, 0.3), turn * CFrame.new(0, 7.6, -1.95), Color3.fromRGB(40, 36, 34))
-		Shapes.Cylinder(model, "Post", 0.35, 4.4, turn * CFrame.new(1.45, 13.2, 1.45), DARK_WOOD, M.Wood)
+		Shapes.Box(model, "SlitFrame", Vector3.new(0.8, 2, 0.2), turn * CFrame.new(0, 6.6, -1.76), LIGHT_STONE, M.Concrete)
+		Shapes.Box(model, "Slit", Vector3.new(0.34, 1.5, 0.28), turn * CFrame.new(0, 6.6, -1.76), Color3.fromRGB(38, 36, 40))
+		Shapes.Box(model, "Post", Vector3.new(0.36, 3.6, 0.36), turn * CFrame.new(1.45, 12.4, 1.45), DARK_WOOD, M.Wood)
+		Shapes.Box(model, "RoofBeam", Vector3.new(3.6, 0.35, 0.35), turn * CFrame.new(0, 14.1, -1.5), DARK_WOOD, M.Wood)
 	end
-	Shapes.Cylinder(model, "Crown", 5, 1, CFrame.new(0, 10.6, 0), DARK_STONE, M.Slate)
-	for index = 0, 7 do
-		Shapes.Box(model, "Merlon", Vector3.new(1, 1.1, 0.5),
-			CFrame.Angles(0, index * math.pi / 4, 0) * CFrame.new(0, 11.6, -2.2), STONE, M.Cobblestone)
+	towerArcher(model, 10.7)
+	Shapes.Box(model, "Eave", Vector3.new(4.9, 0.3, 4.9), CFrame.new(0, 14.4, 0), ROOF_BLUE:Lerp(Color3.new(0, 0, 0), 0.2), M.SmoothPlastic)
+	Shapes.Pyramid(model, "Roof", 4.7, 4.4, CFrame.new(0, 14.5, 0), ROOF_BLUE, M.SmoothPlastic)
+	flag(model, 0, 18.6, 0, ROOF_BLUE)
+end
+
+-- Bệ đá với máy bắn đá xoay được. Client quật phần "Arm" quanh trục khi bắn.
+function builders.CatapultTower(model)
+	stoneKeep(model, 6.6, 5)
+	trim(Shapes.Box(model, "Ring", Vector3.new(6.8, 0.35, 6.8), CFrame.new(0, 3.4, 0), DARK_WOOD, M.Wood))
+	for index = 0, 3 do
+		banner(model, CFrame.Angles(0, index * math.pi / 2, 0) * CFrame.new(0, 4.4, -3.45), 1.6, 1.6)
 	end
-	towerArcher(model, 11)
-	Shapes.Cone(model, "Roof", 5.6, 4.6, CFrame.new(0, 15.2, 0), ROOF_BLUE, M.Slate, 9)
-	Shapes.Ball(model, "Finial", 0.6, CFrame.new(0, 20, 0), GOLD, M.Metal)
+	local y = 5.7
+	local machine = newShooter(model, y)
+	for _, side in ipairs({ -1, 1 }) do
+		Shapes.Box(machine, "Beam", Vector3.new(0.5, 0.6, 5.6), CFrame.new(side * 1.2, y + 0.4, 0), WOOD, M.Wood)
+		Shapes.Box(machine, "Upright", Vector3.new(0.45, 3.2, 0.5), CFrame.new(side * 1.2, y + 2, -0.9), WOOD, M.Wood)
+		Shapes.Box(machine, "Strut", Vector3.new(0.35, 3.1, 0.35), CFrame.new(side * 1.2, y + 1.7, 0.2) * CFrame.Angles(-0.65, 0, 0), DARK_WOOD, M.Wood)
+		trim(Shapes.Box(machine, "Plate", Vector3.new(0.55, 0.5, 0.6), CFrame.new(side * 1.2, y + 3.3, -0.9), DARK_WOOD, M.Metal))
+	end
+	for _, z in ipairs({ -2.5, 2.5 }) do
+		Shapes.Box(machine, "Cross", Vector3.new(2.8, 0.5, 0.5), CFrame.new(0, y + 0.45, z), DARK_WOOD, M.Wood)
+	end
+	Shapes.Box(machine, "Stop", Vector3.new(2.8, 0.55, 0.5), CFrame.new(0, y + 3.4, -0.9), DARK_WOOD, M.Wood)
+	Shapes.Cylinder(machine, "Rope", 0.8, 1.7, CFrame.new(0, y + 0.9, -0.6) * CFrame.Angles(0, 0, math.rad(90)), LIGHT_WOOD, M.Fabric)
+	local arm = Instance.new("Model")
+	arm.Name = "Arm"
+	local axle = Shapes.Cylinder(arm, "Axle", 0.4, 2.6, CFrame.new(0, y + 0.9, -0.6) * CFrame.Angles(0, 0, math.rad(90)), IRON, M.Metal)
+	arm.PrimaryPart = axle
+	Shapes.Box(arm, "Lever", Vector3.new(0.42, 0.42, 3.6), CFrame.new(0, y + 1.1, 1.1), WOOD, M.Wood)
+	Shapes.Cylinder(arm, "Bowl", 1.5, 0.4, CFrame.new(0, y + 1.3, 3), DARK_WOOD, M.Wood)
+	Shapes.Ball(arm, "Ammo", 1.15, CFrame.new(0, y + 1.8, 3), DARK_STONE, M.Slate)
+	arm.Parent = machine
+	for _, spot in ipairs({ { -2.3, -2.2 }, { -2.4, 1.2 }, { 2.4, 2.1 } }) do
+		Shapes.Ball(model, "Pile", 1, CFrame.new(spot[1], y + 0.5, spot[2]), DARK_STONE, M.Slate)
+	end
 end
 
 -- Nhà khung gỗ trát vữa: thân, cột góc, dầm ngang.
@@ -278,16 +410,22 @@ end
 
 ---------------------------------------------------------------- Lính
 
+-- cloth: màu đội; hood: mũ trùm của cung thủ.
 local PALETTES = {
 	Ally = {
-		cloth = ALLY_CLOTH, accent = Color3.fromRGB(236, 230, 214), leather = Color3.fromRGB(110, 78, 52),
-		metal = STEEL, trim = GOLD, horse = Color3.fromRGB(206, 190, 168),
+		cloth = ALLY_CLOTH, accent = Color3.fromRGB(236, 230, 214), leather = LEATHER,
+		metal = STEEL, trim = GOLD, horse = Color3.fromRGB(134, 84, 52), hood = HOOD_GREEN, skin = SKIN,
+		shirt = Color3.fromRGB(196, 168, 124), vest = Color3.fromRGB(112, 74, 46),
 	},
 	Enemy = {
-		cloth = Color3.fromRGB(150, 38, 36), accent = Color3.fromRGB(52, 46, 48), leather = Color3.fromRGB(70, 52, 42),
-		metal = IRON, trim = Color3.fromRGB(206, 120, 48), horse = Color3.fromRGB(66, 50, 44),
+		cloth = Color3.fromRGB(186, 40, 38), accent = Color3.fromRGB(52, 46, 48), leather = Color3.fromRGB(78, 56, 46),
+		metal = Color3.fromRGB(96, 98, 106), trim = Color3.fromRGB(222, 128, 50), horse = Color3.fromRGB(62, 48, 44),
+		hood = Color3.fromRGB(132, 30, 32), skin = Color3.fromRGB(222, 178, 140),
+		shirt = Color3.fromRGB(150, 120, 96), vest = Color3.fromRGB(70, 48, 40),
 	},
 }
+local DARK = Color3.fromRGB(30, 28, 32)
+local GIANT_SKIN = Color3.fromRGB(150, 168, 118)
 
 -- Nối part1 vào part0 tại điểm xoay `pivot` (tọa độ thế giới khi dựng prefab).
 local function joint(part0, part1, name, pivot)
@@ -329,6 +467,12 @@ local function bodyKit(model, base, s)
 	function kit.box(name, x, y, z, cframe, color, material)
 		return Shapes.Box(model, name, Vector3.new(x, y, z) * s, cframe, color, material)
 	end
+	function kit.wedge(name, x, y, z, cframe, color, material)
+		return Shapes.Wedge(model, name, Vector3.new(x, y, z) * s, cframe, color, material)
+	end
+	function kit.head(height, cframe, color, faceless)
+		return Shapes.Head(model, "Head", height * s, cframe, color, faceless)
+	end
 	return kit
 end
 
@@ -336,125 +480,290 @@ local FORWARD = CFrame.Angles(math.rad(90), 0, 0) -- đặt trụ đứng nằm 
 
 local heads = {}
 
+-- Nông dân: mũ rơm rộng vành.
 function heads.StrawHat(k, head)
-	attach(head, k.cyl("HatBrim", 2, 0.16, k.at(0, 4.72, 0), THATCH, M.Fabric))
-	attach(head, k.egg("HatTop", 1.15, 0.9, 1.15, k.at(0, 4.8, 0), THATCH, M.Fabric))
+	attach(head, k.cyl("HatBrim", 2.3, 0.14, k.at(0, 4.86, 0), THATCH, M.Fabric))
+	attach(head, k.cyl("HatBand", 1.36, 0.22, k.at(0, 5, 0), DARK_WOOD, M.Fabric))
+	attach(head, k.egg("HatTop", 1.36, 1, 1.36, k.at(0, 5.08, 0), THATCH, M.Fabric))
 end
 
+-- Lính giáo: mũ sắt vành tròn, đai màu đội.
 function heads.Kettle(k, head, p)
-	attach(head, k.cyl("HelmetBrim", 1.7, 0.14, k.at(0, 4.62, 0), p.metal, M.Metal))
-	attach(head, k.egg("Helmet", 1.24, 1.1, 1.24, k.at(0, 4.68, 0), p.metal, M.Metal))
+	attach(head, k.cyl("HelmetBrim", 1.95, 0.14, k.at(0, 4.82, 0), p.metal, M.Metal))
+	attach(head, k.cyl("HelmetBand", 1.46, 0.26, k.at(0, 4.96, 0), p.cloth, M.Fabric))
+	attach(head, k.egg("Helmet", 1.42, 1.1, 1.42, k.at(0, 5.06, 0), p.metal, M.Metal))
+	attach(head, k.ball("HelmetKnob", 0.24, k.at(0, 5.62, 0), p.metal, M.Metal))
 end
 
-function heads.Nasal(k, head, p)
-	attach(head, k.egg("Helmet", 1.28, 1.2, 1.28, k.at(0, 4.62, 0.04), p.metal, M.Metal))
-	attach(head, k.box("NoseGuard", 0.16, 0.6, 0.12, k.at(0, 4.4, -0.62), p.metal, M.Metal))
+-- Hiệp sĩ: mũ trụ kín mặt, khe nhìn và chùm lông.
+function heads.Visor(k, head, p, elite)
+	attach(head, k.cyl("Helmet", 1.42, 1.2, k.at(0, 4.5, 0), p.metal, M.Metal))
+	attach(head, k.egg("HelmetTop", 1.42, 0.95, 1.42, k.at(0, 5.1, 0), p.metal, M.Metal))
+	attach(head, k.box("Visor", 1.02, 0.2, 0.2, k.at(0, 4.72, -0.66), DARK))
+	for x = -1, 1 do
+		attach(head, k.box("Breath", 0.1, 0.42, 0.14, k.at(x * 0.26, 4.28, -0.68), DARK))
+	end
+	attach(head, k.cyl("HelmetBand", 1.5, 0.14, k.at(0, 4.96, 0), elite and p.trim or p.metal, M.Metal))
+	local plume = elite and p.trim or p.cloth
+	attach(head, k.egg("Plume", 0.36, 0.8, 0.9, k.at(0, 5.75, 0.05), plume, M.Fabric))
+	attach(head, k.egg("Plume", 0.34, 0.95, 0.7, k.at(0, 5.5, 0.55), plume, M.Fabric))
 end
 
-function heads.Hood(k, head, p)
-	attach(head, k.egg("Hood", 1.36, 1.42, 1.36, k.at(0, 4.5, 0.2), p.cloth, M.Fabric))
+-- Cung thủ: mũ trùm và khăn choàng vai.
+function heads.Hood(k, head, p, elite)
+	attach(head, k.egg("Hood", 1.6, 1.62, 1.55, k.at(0, 4.55, 0.24), p.hood, M.Fabric))
+	attach(head, k.egg("HoodTip", 0.7, 0.6, 0.9, k.at(0, 4.95, 0.75), p.hood, M.Fabric))
+	attach(head, k.egg("Cowl", 2, 0.75, 1.5, k.at(0, 3.82, 0.05), p.hood, M.Fabric))
+	if elite then
+		attach(head, k.egg("Feather", 0.14, 1.1, 0.4, k.at(0.7, 5.1, 0.3) * CFrame.Angles(0.5, 0, 0), p.trim, M.Fabric))
+	end
 end
 
 function heads.Crown(k, head, p)
-	attach(head, k.egg("Hair", 1.2, 1.1, 1.2, k.at(0, 4.5, 0.12), Color3.fromRGB(96, 62, 38)))
-	attach(head, k.cyl("Crown", 1.2, 0.4, k.at(0, 4.9, 0), p.trim, M.Metal))
+	attach(head, k.egg("Hair", 1.42, 1.1, 1.36, k.at(0, 4.72, 0.16), Color3.fromRGB(96, 62, 38)))
+	attach(head, k.cyl("Crown", 1.46, 0.36, k.at(0, 5, 0), p.trim, M.Metal))
 	for index = 0, 4 do
 		local turn = CFrame.Angles(0, index * math.pi * 2 / 5, 0)
-		attach(head, k.ball("CrownJewel", 0.26, k.at(0, 5.16, 0) * turn * CFrame.new(0, 0, -0.5), p.trim, M.Metal))
+		attach(head, k.ball("CrownJewel", 0.3, k.at(0, 5.28, 0) * turn * CFrame.new(0, 0, -0.75), p.trim, M.Metal))
 	end
+end
+
+-- Khổng lồ: mặt dữ, mắt đỏ, nanh và sừng.
+function heads.Horns(k, head, p)
+	attach(head, k.cyl("Cap", 1.36, 0.4, k.at(0, 5, 0), p.metal, M.Metal))
+	attach(head, k.egg("CapTop", 1.36, 0.7, 1.36, k.at(0, 5.15, 0), p.metal, M.Metal))
+	attach(head, k.box("Jaw", 0.9, 0.34, 0.3, k.at(0, 4.08, -0.58), GIANT_SKIN))
+	attach(head, k.egg("Nose", 0.3, 0.3, 0.36, k.at(0, 4.44, -0.68), GIANT_SKIN))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(head, k.ball("Eye", 0.2, k.at(side * 0.27, 4.62, -0.58), Color3.fromRGB(255, 70, 40), M.Neon))
+		attach(head, k.box("Brow", 0.44, 0.14, 0.2, k.at(side * 0.27, 4.78, -0.62) * CFrame.Angles(0, 0, side * 0.4), DARK))
+		attach(head, k.box("Tusk", 0.12, 0.34, 0.12, k.at(side * 0.3, 4.32, -0.74), Color3.fromRGB(240, 232, 210)))
+		attach(head, k.cyl("Horn", 0.36, 0.8, k.at(side * 0.95, 5.15, 0) * CFrame.Angles(0, 0, -side * 1.1), Color3.fromRGB(226, 212, 180)))
+		attach(head, k.cyl("HornTip", 0.22, 0.7, k.at(side * 1.36, 5.6, 0) * CFrame.Angles(0, 0, -side * 0.25), Color3.fromRGB(226, 212, 180)))
+	end
+end
+
+-- Trang phục: màu tay áo, màu chân và các chi tiết trên thân.
+local outfits = {}
+
+function outfits.peasant(k, torso, p)
+	attach(torso, k.box("Sash", 0.5, 2.15, 1.06, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, 0.68), p.cloth, M.Fabric))
+	attach(torso, k.box("Belt", 1.72, 0.34, 1.02, k.at(0, 2.12, 0), p.cloth, M.Fabric))
+	attach(torso, k.box("SashEnd", 0.36, 0.8, 0.12, k.at(-0.5, 1.7, -0.5), p.cloth, M.Fabric))
+	return { color = p.vest, sleeve = p.shirt, leg = p.vest, boot = DARK_WOOD }
+end
+
+function outfits.soldier(k, torso, p, elite)
+	attach(torso, k.box("Breastplate", 1.74, 1.4, 1.08, k.at(0, 3.14, 0), p.metal, M.Metal))
+	attach(torso, k.box("Ridge", 0.16, 1.2, 0.1, k.at(0, 3.1, -0.57), elite and p.trim or p.metal, M.Metal))
+	attach(torso, k.box("Belt", 1.76, 0.22, 1.1, k.at(0, 2.36, 0), p.leather))
+	attach(torso, k.box("Skirt", 1.74, 0.62, 1.06, k.at(0, 1.96, 0), p.cloth, M.Fabric))
+	return { color = p.cloth, sleeve = p.cloth, leg = p.metal, boot = p.metal, metalLegs = true, shoulder = elite and p.trim }
+end
+
+function outfits.knight(k, torso, p, elite)
+	attach(torso, k.box("Breastplate", 1.76, 1.4, 1.1, k.at(0, 3.14, 0), p.metal, M.Metal))
+	attach(torso, k.box("Tabard", 0.5, 1.9, 1.16, k.at(0, 2.75, 0), p.cloth, M.Fabric))
+	attach(torso, k.box("Belt", 1.8, 0.24, 1.14, k.at(0, 2.34, 0), elite and p.trim or p.leather, elite and M.Metal or M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Tasset", 0.78, 0.6, 1.1, k.at(side * 0.46, 1.94, 0), p.metal, M.Metal))
+	end
+	return { color = p.metal, sleeve = p.metal, leg = p.metal, boot = p.metal, metalLegs = true, shoulder = elite and p.trim or p.metal, gloves = p.metal }
+end
+
+function outfits.ranger(k, torso, p, elite)
+	attach(torso, k.box("Strap", 0.26, 2.2, 1.04, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, -0.68), DARK_WOOD))
+	attach(torso, k.box("Belt", 1.72, 0.26, 1.02, k.at(0, 2.3, 0), DARK_WOOD))
+	attach(torso, k.box("Buckle", 0.34, 0.3, 0.1, k.at(0, 2.3, -0.54), p.trim, M.Metal))
+	attach(torso, k.box("Skirt", 1.7, 0.4, 1, k.at(0, 1.98, 0), p.cloth, M.Fabric))
+	attach(torso, k.cyl("Quiver", 0.56, 1.6, k.at(0.35, 3.3, 0.78) * CFrame.Angles(0, 0, -0.35), DARK_WOOD))
+	for x = -1, 1 do
+		attach(torso, k.box("Fletching", 0.12, 0.5, 0.2, k.at(0.66 + x * 0.14, 4.25, 0.78), x == 0 and p.accent or p.cloth))
+	end
+	return { color = p.leather, sleeve = p.leather, leg = p.vest, boot = DARK_WOOD, shoulder = elite and p.trim }
+end
+
+function outfits.giant(k, torso, p)
+	attach(torso, k.egg("Belly", 2.1, 2, 1.7, k.at(0, 2.7, -0.2), GIANT_SKIN))
+	attach(torso, k.box("Strap", 0.3, 2.3, 1.3, k.at(0, 3, 0) * CFrame.Angles(0, 0, 0.7), p.leather))
+	attach(torso, k.box("Belt", 1.9, 0.34, 1.5, k.at(0, 2.05, -0.05), p.leather))
+	attach(torso, k.ball("Skull", 0.5, k.at(0, 2.1, -0.95), Color3.fromRGB(236, 228, 206)))
+	attach(torso, k.box("Loincloth", 1.8, 0.8, 1.2, k.at(0, 1.7, 0), p.cloth, M.Fabric))
+	attach(torso, k.egg("Pauldron", 1.2, 0.9, 1.3, k.at(1.25, 3.85, 0), p.metal, M.Metal))
+	for index = -1, 1 do
+		attach(torso, k.cyl("Spike", 0.2, 0.6, k.at(1.25 + index * 0.35, 4.4, 0) * CFrame.Angles(0, 0, -index * 0.4), p.trim, M.Metal))
+	end
+	return { color = GIANT_SKIN, sleeve = GIANT_SKIN, leg = GIANT_SKIN, boot = p.leather, gloves = GIANT_SKIN }
 end
 
 local weapons = {}
+local HAND = 1.22 -- khoảng cách từ tâm người tới bàn tay
 
--- hand: tay phải, off: tay trái. Vũ khí hướng về phía trước (-Z).
+-- Mọi vũ khí dựng thẳng đứng, gắn vào chuôi "Grip" xoay quanh bàn tay (khớp WeaponJoint do client điều khiển).
+-- "TrailBase" và "TrailTip" đánh dấu hai đầu vệt sáng khi vung.
+local function marker(k, grip, name, cframe)
+	local part = attach(grip, k.box(name, 0.1, 0.1, 0.1, cframe, STEEL))
+	part.Transparency = 1
+	part.CastShadow = false
+end
+
+local function newGrip(k, hand, x, length, color)
+	return attach(hand, k.cyl("Grip", 0.2, length, k.at(x, 2.2, -0.4), color, M.Wood), "WeaponJoint", k.at(x, 2.2, -0.4))
+end
+
 function weapons.Sword(k, hand, _, p, elite)
-	attach(hand, k.box("Blade", 0.14, 0.34, elite and 2.9 or 2.4, k.at(1.05, 2.05, elite and -1.75 or -1.5), STEEL, M.Metal))
-	attach(hand, k.box("Guard", 0.75, 0.2, 0.16, k.at(1.05, 2.05, -0.32), p.trim, M.Metal))
+	local long = elite and 3.3 or 2.8
+	local grip = newGrip(k, hand, HAND, 0.7, DARK_WOOD)
+	attach(grip, k.box("Guard", 0.95, 0.18, 0.26, k.at(HAND, 2.6, -0.4), elite and p.trim or p.metal, M.Metal))
+	attach(grip, k.ball("Pommel", 0.3, k.at(HAND, 1.8, -0.4), elite and p.trim or p.metal, M.Metal))
+	attach(grip, k.box("Blade", 0.34, long, 0.12, k.at(HAND, 2.65 + long / 2, -0.4), STEEL, M.Metal))
+	attach(grip, k.box("BladeTip", 0.24, 0.24, 0.11, k.at(HAND, 2.65 + long, -0.4) * CFrame.Angles(0, 0, math.rad(45)), STEEL, M.Metal))
+	marker(k, grip, "TrailBase", k.at(HAND, 3.2, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, 2.7 + long, -0.4))
+end
+
+local function shaft(k, hand, length, color)
+	local grip = newGrip(k, hand, HAND, 1, color)
+	attach(grip, k.cyl("Shaft", 0.18, length, k.at(HAND, 0.15 + length / 2, -0.4), color, M.Wood))
+	return grip
+end
+
+local function spearHead(k, grip, y, p, elite)
+	attach(grip, k.cyl("Collar", 0.28, 0.3, k.at(HAND, y, -0.4), elite and p.trim or p.metal, M.Metal))
+	attach(grip, k.egg("SpearTip", 0.5, 1.4, 0.16, k.at(HAND, y + 0.65, -0.4), STEEL, M.Metal))
+	marker(k, grip, "TrailBase", k.at(HAND, y - 0.6, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, y + 1.3, -0.4))
 end
 
 function weapons.Spear(k, hand, _, p, elite)
-	attach(hand, k.cyl("Shaft", 0.18, 5.6, k.at(1.05, 2.05, -1) * FORWARD, DARK_WOOD, M.Wood))
-	attach(hand, k.egg("SpearTip", 0.3, 0.16, 1.2, k.at(1.05, 2.05, -4.2), STEEL, M.Metal))
+	local grip = shaft(k, hand, 5.9, DARK_WOOD)
+	spearHead(k, grip, 6.1, p, elite)
 	if elite then
-		attach(hand, k.box("HalberdBlade", 0.1, 1.1, 0.7, k.at(1.05, 2.3, -3.3), STEEL, M.Metal))
-		attach(hand, k.box("Pennon", 0.06, 0.6, 1, k.at(1.05, 1.75, -2.2), p.cloth, M.Fabric))
+		attach(grip, k.box("HalberdBlade", 0.95, 0.95, 0.1, k.at(HAND - 0.5, 5.9, -0.4) * CFrame.Angles(0, 0, math.rad(45)), STEEL, M.Metal))
+		attach(grip, k.box("HalberdHook", 0.5, 0.2, 0.1, k.at(HAND + 0.35, 5.9, -0.4), STEEL, M.Metal))
 	end
 end
 
-function weapons.Pitchfork(k, hand, _, _, elite)
-	attach(hand, k.cyl("Shaft", 0.18, 4.4, k.at(1.05, 2.05, -0.8) * FORWARD, WOOD, M.Wood))
-	if elite then
-		attach(hand, k.box("AxeHead", 0.14, 1.1, 0.7, k.at(1.05, 2.3, -2.7), STEEL, M.Metal))
-		return
-	end
-	attach(hand, k.box("ForkBar", 0.9, 0.12, 0.12, k.at(1.05, 2.05, -3), IRON, M.Metal))
-	for x = -1, 1 do
-		attach(hand, k.cyl("Tine", 0.1, 0.9, k.at(1.05 + x * 0.4, 2.05, -3.4) * FORWARD, IRON, M.Metal))
-	end
+-- Thương kỵ binh có cờ đuôi nheo.
+function weapons.Lance(k, hand, _, p, elite)
+	local grip = shaft(k, hand, 6.6, DARK_WOOD)
+	spearHead(k, grip, 6.8, p, elite)
+	attach(grip, k.box("Pennon", 0.08, 0.95, 1.5, k.at(HAND, 5.9, 0.45), p.cloth, M.Fabric))
+	attach(grip, k.wedge("PennonTail", 0.08, 0.95, 0.9, k.at(HAND, 5.9, 1.65) * CFrame.Angles(0, math.pi, 0), p.cloth, M.Fabric))
 end
 
--- Cung cầm tay trái, nằm ngang khi nghỉ và dựng đứng khi client nâng tay lên bắn.
+function weapons.Pitchfork(k, hand, _, p, elite)
+	local grip = shaft(k, hand, 4.9, WOOD)
+	if elite then
+		attach(grip, k.box("AxeHead", 1, 0.9, 0.14, k.at(HAND - 0.45, 4.7, -0.4), STEEL, M.Metal))
+	else
+		attach(grip, k.box("ForkBar", 1.05, 0.14, 0.14, k.at(HAND, 5.05, -0.4), p.metal, M.Metal))
+		for x = -1, 1 do
+			attach(grip, k.box("Tine", 0.12, 1, 0.12, k.at(HAND + x * 0.46, 5.5, -0.4), p.metal, M.Metal))
+		end
+	end
+	marker(k, grip, "TrailBase", k.at(HAND, 4.6, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, 5.9, -0.4))
+end
+
+-- Cung cầm tay trái, dựng đứng, bụng cung quay về phía trước.
 function weapons.Bow(k, _, off, p, elite)
-	local color = elite and p.trim or WOOD
-	attach(off, k.cyl("BowGrip", 0.2, 1, k.at(-1.05, 1.9, 0) * FORWARD, DARK_WOOD, M.Wood))
+	local x, color = -HAND, elite and p.trim or WOOD
+	local grip = attach(off, k.box("Grip", 0.22, 0.8, 0.26, k.at(x, 2.2, -0.45), DARK_WOOD), "WeaponJoint", k.at(x, 2.2, -0.45))
 	for _, side in ipairs({ -1, 1 }) do
-		local tilt = CFrame.Angles(math.rad(90 + side * 24), 0, 0)
-		attach(off, k.cyl("BowLimb", 0.17, 1.4, k.at(-1.05, 2.18, side * 1.1) * tilt, color, M.Wood))
+		attach(grip, k.box("BowLimb", 0.18, 1, 0.24, k.at(x, 2.2 + side * 0.85, -0.37) * CFrame.Angles(side * 0.18, 0, 0), color, M.Wood))
+		attach(grip, k.box("BowLimb", 0.16, 1, 0.18, k.at(x, 2.2 + side * 1.72, -0.06) * CFrame.Angles(side * 0.55, 0, 0), color, M.Wood))
 	end
-	attach(off, k.cyl("BowString", 0.05, 3.4, k.at(-1.05, 2.46, 0) * FORWARD, Color3.fromRGB(240, 236, 224)))
+	attach(grip, k.cyl("BowString", 0.05, 4.2, k.at(x, 2.2, 0.2), Color3.fromRGB(240, 236, 224)))
+	-- Mũi tên đặt sẵn, client chỉ hiện lúc giương cung.
+	local arrow = attach(grip, k.cyl("Nocked", 0.1, 2.2, k.at(x, 2.2, -0.7) * FORWARD, LIGHT_WOOD, M.Wood))
+	arrow.Transparency = 1
+end
+
+function weapons.Club(k, hand, _, p)
+	local grip = newGrip(k, hand, HAND, 1.4, DARK_WOOD)
+	attach(grip, k.cyl("ClubNeck", 0.5, 1.6, k.at(HAND, 3.4, -0.4), WOOD, M.Wood))
+	attach(grip, k.egg("ClubHead", 1.3, 2.6, 1.3, k.at(HAND, 5, -0.4), WOOD, M.Wood))
+	for index = 0, 5 do
+		local turn = CFrame.Angles(0, index * math.pi / 3, 0)
+		attach(grip, k.cyl("ClubSpike", 0.22, 0.6, k.at(HAND, 4.7 + index % 2 * 0.7, -0.4) * turn * CFrame.new(0, 0, -0.7 * k.scale) * FORWARD, p.metal, M.Metal))
+	end
+	marker(k, grip, "TrailBase", k.at(HAND, 3.6, -0.4))
+	marker(k, grip, "TrailTip", k.at(HAND, 6.2, -0.4))
+end
+
+-- Khiên hình giọt nước: nửa trên vuông, nửa dưới vát nhọn, viền kim loại và hoa văn vàng.
+local function heaterShield(k, torso, p, elite)
+	local face = k.at(-1.05, 2.75, -1) * CFrame.Angles(0, 0.2, 0)
+	local function plate(name, grow, depth, color, material)
+		attach(torso, k.box(name, 1.6 + grow, 1.3 + grow * 0.5, 0.16, face * CFrame.new(0, 0.55 * k.scale, -depth * k.scale), color, material))
+		for _, side in ipairs({ -1, 1 }) do
+			attach(torso, k.wedge(name, 0.16, 1.2 + grow * 0.6, 0.8 + grow / 2,
+				face * CFrame.new(side * (0.4 + grow / 4) * k.scale, (-0.7 - grow * 0.1) * k.scale, -depth * k.scale)
+					* CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.Angles(math.pi, 0, 0), color, material))
+		end
+	end
+	plate("ShieldRim", 0.26, 0, elite and p.trim or p.metal, M.Metal)
+	plate("Shield", 0, 0.1, p.cloth, M.SmoothPlastic)
+	local front = -0.22 * k.scale
+	attach(torso, k.box("Emblem", 0.18, 1.3, 0.08, face * CFrame.new(0, 0.1 * k.scale, front), p.trim, M.Metal))
+	attach(torso, k.box("Emblem", 0.75, 0.16, 0.08, face * CFrame.new(0, 0.05 * k.scale, front), p.trim, M.Metal))
+	attach(torso, k.egg("Emblem", 0.36, 0.6, 0.12, face * CFrame.new(0, 0.62 * k.scale, front), p.trim, M.Metal))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.egg("Emblem", 0.22, 0.5, 0.12, face * CFrame.new(side * 0.3 * k.scale, 0.42 * k.scale, front) * CFrame.Angles(0, 0, -side * 0.5), p.trim, M.Metal))
+	end
 end
 
 local function buildHuman(model, config, palette, s, base, anchor, riding)
 	local k = bodyKit(model, base, s)
+	k.scale = s
 	local look, elite = config.look, config.elite
-	local metal = elite or look.head == "Crown"
-	local torso = attach(anchor, k.cyl(riding and "Rider" or "Torso", 1.5, 1.8, k.at(0, 2.95, 0),
-		palette.cloth, M.Fabric), riding and "RiderJoint" or "BodyJoint", k.at(0, 0.1, 0))
-	attach(torso, k.cyl("Tunic", 1.72, 0.8, k.at(0, 2, 0), metal and palette.cloth or palette.accent, M.Fabric))
-	attach(torso, k.cyl("Belt", 1.6, 0.22, k.at(0, 2.45, 0), palette.leather, M.Leather))
-	attach(torso, k.egg("Shoulders", 2.3, 0.95, 1.4, k.at(0, 3.6, 0), metal and palette.metal or palette.leather,
-		metal and M.Metal or M.Leather))
-	if metal then
-		attach(torso, k.egg("Breastplate", 1.62, 1.5, 1.66, k.at(0, 3.1, 0), palette.metal, M.Metal))
+	local giant = look.outfit == "giant"
+	local torso = attach(anchor, k.box(riding and "Rider" or "Torso", 1.66, 1.95, 0.96, k.at(0, 2.88, 0), palette.cloth),
+		riding and "RiderJoint" or "BodyJoint", k.at(0, 0.1, 0))
+	local dress = outfits[look.outfit](k, torso, palette, elite)
+	torso.Color = dress.color
+	if dress.metalLegs and look.outfit == "knight" then
+		torso.Material = M.Metal
 	end
 
-	local head = attach(torso, k.ball("Head", 1.1, k.at(0, 4.42, 0), SKIN), "Neck", k.at(0, 3.9, 0))
-	heads[look.head](k, head, palette)
-	if elite and look.head ~= "StrawHat" then
-		attach(head, k.egg("Plume", 0.32, 0.9, 1.4, k.at(0, 5.25, 0.2), palette.trim, M.Fabric))
-	end
+	local head = attach(torso, k.head(1.02, k.at(0, 4.42, 0), giant and GIANT_SKIN or palette.skin, giant), "Neck", k.at(0, 3.9, 0))
+	heads[look.head](k, head, palette, elite)
 
 	local arms = {}
-	for name, x in pairs({ RightArm = 1.05, LeftArm = -1.05 }) do
-		local arm = attach(torso, k.cyl(name, 0.6, 1.7, k.at(x, 2.9, 0), metal and palette.metal or palette.cloth,
-			metal and M.Metal or M.Fabric), name .. "Joint", k.at(x, 3.6, 0))
-		attach(arm, k.ball("Hand", 0.62, k.at(x, 2.05, 0), SKIN))
+	local metalArms = look.outfit == "knight"
+	for name, side in pairs({ RightArm = 1, LeftArm = -1 }) do
+		local x = side * HAND
+		local arm = attach(torso, k.box(name, 0.76, 1.4, 0.84, k.at(x, 3.1, 0), dress.sleeve, metalArms and M.Metal or M.SmoothPlastic),
+			name .. "Joint", k.at(x, 3.6, 0))
+		attach(arm, k.box("Hand", 0.7, 0.6, 0.78, k.at(x, 2.15, 0), dress.gloves or palette.skin, metalArms and M.Metal or M.SmoothPlastic))
+		if dress.shoulder then
+			attach(arm, k.egg("Shoulder", 1, 0.85, 1.12, k.at(x + side * 0.04, 3.7, 0), dress.shoulder, M.Metal))
+		end
 		arms[name] = arm
 	end
-	for name, x in pairs({ RightLeg = 0.42, LeftLeg = -0.42 }) do
-		local cframe = k.at(x, 1.05, 0)
-		local pivot = k.at(x, 1.95, 0)
+	for name, side in pairs({ RightLeg = 1, LeftLeg = -1 }) do
+		local cframe = k.at(side * 0.43, 1.05, 0)
+		local pivot = k.at(side * 0.43, 1.9, 0)
 		if riding then -- hai chân quặp hai bên lưng ngựa
-			cframe = k.at(x * 2.6, 1.3, -0.35) * CFrame.Angles(math.rad(25), 0, 0)
+			cframe = k.at(side * 1.2, 1.35, -0.35) * CFrame.Angles(math.rad(25), 0, 0)
 			pivot = cframe
 		end
-		local leg = attach(torso, k.cyl(name, 0.68, 1.8, cframe, palette.leather, M.Fabric),
+		local material = dress.metalLegs and M.Metal or M.SmoothPlastic
+		local leg = attach(torso, k.box(name, 0.8, 1.8, 0.88, cframe, dress.leg, material),
 			riding and "Rider" .. name or name .. "Joint", pivot)
-		attach(leg, k.egg("Boot", 0.78, 0.6, 1.15, cframe * CFrame.new(0, -0.78 * s, -0.12 * s), DARK_WOOD, M.Leather))
+		attach(leg, k.box("Boot", 0.86, 0.6, 1.12, cframe * CFrame.new(0, -0.72 * s, -0.1 * s), dress.boot, material))
+		if dress.metalLegs then
+			attach(leg, k.egg("Knee", 0.6, 0.5, 0.4, cframe * CFrame.new(0, 0.15 * s, -0.42 * s), palette.metal, M.Metal))
+		end
 	end
 
 	weapons[look.weapon](k, arms.RightArm, arms.LeftArm, palette, elite)
-	if look.weapon == "Bow" then
-		attach(torso, k.cyl("Quiver", 0.5, 1.6, k.at(0.3, 3.2, 0.85) * CFrame.Angles(0, 0, 0.35), palette.leather, M.Leather))
-	end
 	if look.shield then
-		local face = k.at(-0.8, 2.75, -1) * FORWARD
-		attach(torso, k.cyl("ShieldRim", elite and 2.3 or 2, 0.16, face, palette.trim, M.Metal))
-		attach(torso, k.cyl("Shield", elite and 2.05 or 1.75, 0.26, face, metal and palette.metal or palette.cloth, M.Metal))
-		attach(torso, k.ball("ShieldBoss", 0.55, k.at(-0.8, 2.75, -1.1), palette.trim, M.Metal))
+		heaterShield(k, torso, palette, elite or look.head == "Crown")
 	end
-	if look.cape or (elite and config.class ~= "Archer") then
-		attach(torso, k.box("Cape", 1.5, 2.5, 0.14, k.at(0, 2.6, 0.95) * CFrame.Angles(math.rad(-10), 0, 0),
+	if look.cape or (elite and not config.ranged) then
+		attach(torso, k.box("Cape", 1.7, 2.6, 0.14, k.at(0, 2.6, 0.78) * CFrame.Angles(math.rad(-9), 0, 0),
 			look.cape and Color3.fromRGB(176, 40, 48) or palette.cloth, M.Fabric))
 	end
 end
@@ -462,26 +771,37 @@ end
 local function buildHorse(model, config, palette)
 	local k = bodyKit(model, CFrame.new(), 1)
 	local coat = palette.horse
-	local dark = coat:Lerp(Color3.fromRGB(30, 24, 22), 0.5)
-	local body = attach(model.PrimaryPart, k.egg("Torso", 1.9, 2.1, 4.8, k.at(0, 3.1, 0), coat), "BodyJoint", k.at(0, 0.1, 0))
-	attach(body, k.cyl("HorseNeck", 1.05, 2.4, k.at(0, 4.2, -2) * CFrame.Angles(math.rad(-38), 0, 0), coat))
-	attach(body, k.egg("HorseHead", 0.85, 0.95, 1.9, k.at(0, 5.1, -3.1) * CFrame.Angles(math.rad(-28), 0, 0), coat))
-	attach(body, k.box("Mane", 0.25, 2.2, 0.6, k.at(0, 4.6, -1.6) * CFrame.Angles(math.rad(-38), 0, 0), dark, M.Fabric))
-	attach(body, k.egg("Tail", 0.45, 1.9, 0.6, k.at(0, 2.9, 2.45) * CFrame.Angles(math.rad(-18), 0, 0), dark, M.Fabric))
-	attach(body, k.egg("Saddle", 2.05, 1.5, 1.9, k.at(0, 3.5, 0.1), palette.cloth, M.Fabric))
+	local dark = coat:Lerp(Color3.fromRGB(30, 24, 22), 0.6)
+	local body = attach(model.PrimaryPart, k.box("Torso", 1.8, 1.8, 4.6, k.at(0, 3.1, 0), coat), "BodyJoint", k.at(0, 0.1, 0))
+	local neck = k.at(0, 4.5, -2.35) * CFrame.Angles(math.rad(-28), 0, 0)
+	attach(body, k.box("HorseNeck", 1, 2.3, 1.25, neck, coat))
+	attach(body, k.box("Mane", 0.32, 2.5, 0.5, neck * CFrame.new(0, 0.15, 0.75), dark, M.Fabric))
+	local face = k.at(0, 5.5, -3.35) * CFrame.Angles(math.rad(-22), 0, 0)
+	attach(body, k.box("HorseHead", 0.92, 1, 1.6, face, coat))
+	attach(body, k.box("Muzzle", 0.78, 0.74, 0.8, face * CFrame.new(0, -0.1, -1.1), dark))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(body, k.wedge("Ear", 0.24, 0.5, 0.3, face * CFrame.new(side * 0.3, 0.7, 0.5), coat))
+		attach(body, k.ball("HorseEye", 0.2, face * CFrame.new(side * 0.45, 0.18, -0.15), DARK))
+		attach(body, k.box("Bridle", 0.06, 0.12, 1.5, face * CFrame.new(side * 0.48, -0.12, -0.4), DARK_WOOD))
+	end
+	attach(body, k.box("Tail", 0.4, 1.9, 0.45, k.at(0, 3, 2.5) * CFrame.Angles(math.rad(-16), 0, 0), dark, M.Fabric))
+	-- Áo phủ ngựa màu đội, viền vàng.
+	attach(body, k.box("Caparison", 2.02, 1.85, 4.72, k.at(0, 2.98, 0), palette.cloth, M.Fabric))
+	attach(body, k.box("CaparisonTrim", 2.08, 0.2, 4.78, k.at(0, 2.12, 0), palette.trim, M.Fabric))
+	attach(body, k.box("Saddle", 1.5, 0.5, 1.7, k.at(0, 4.05, 0.15), palette.leather))
 	if config.elite then
-		attach(body, k.egg("Caparison", 2.2, 2, 3.8, k.at(0, 2.95, 0), palette.accent, M.Fabric))
-		attach(body, k.egg("HorseArmor", 0.95, 0.6, 1.5, k.at(0, 5.3, -3.15) * CFrame.Angles(math.rad(-28), 0, 0), palette.metal, M.Metal))
+		attach(body, k.box("HorseArmor", 1, 0.5, 1.3, face * CFrame.new(0, 0.42, -0.25), palette.metal, M.Metal))
+		attach(body, k.box("NeckArmor", 1.1, 1.2, 1.35, neck * CFrame.new(0, -0.3, -0.05), palette.metal, M.Metal))
 	end
 	local legs = {
-		{ "RightLegJoint", 0.6, -1.5 }, { "LeftLegJoint", -0.6, -1.5 },
-		{ "LeftBackLegJoint", 0.6, 1.5 }, { "RightBackLegJoint", -0.6, 1.5 },
+		{ "RightLegJoint", 0.55, -1.7 }, { "LeftLegJoint", -0.55, -1.7 },
+		{ "LeftBackLegJoint", 0.55, 1.7 }, { "RightBackLegJoint", -0.55, 1.7 },
 	}
 	for _, leg in ipairs(legs) do
-		local part = attach(body, k.cyl("HorseLeg", 0.58, 2.3, k.at(leg[2], 1.3, leg[3]), coat), leg[1], k.at(leg[2], 2.4, leg[3]))
-		attach(part, k.cyl("Hoof", 0.7, 0.4, k.at(leg[2], 0.2, leg[3]), dark))
+		local part = attach(body, k.box("HorseLeg", 0.62, 2.2, 0.7, k.at(leg[2], 1.25, leg[3]), coat), leg[1], k.at(leg[2], 2.3, leg[3]))
+		attach(part, k.box("Hoof", 0.72, 0.45, 0.82, k.at(leg[2], 0.22, leg[3]), dark))
 	end
-	buildHuman(model, config, palette, 1, CFrame.new(0, 2, 0.1), body, true)
+	buildHuman(model, config, palette, 1, CFrame.new(0, 2.1, 0.1), body, true)
 end
 
 local function buildRam(model, config, palette)
@@ -525,7 +845,7 @@ local function buildUnit(model, config, palette)
 		model:SetAttribute("Height", config.elite and 8.4 or 7)
 	elseif config.look.horse then
 		buildHorse(model, config, palette)
-		model:SetAttribute("Height", 7.6)
+		model:SetAttribute("Height", 8.4)
 	else
 		buildHuman(model, config, palette, scale, CFrame.new(), model.PrimaryPart, false)
 		model:SetAttribute("Height", 5.6 * scale)
@@ -562,8 +882,8 @@ function AssetFactory.BuildAll()
 	for team, palette in pairs(PALETTES) do
 		for typeName, config in pairs(UnitConfig.Types) do
 			local name = team .. "_" .. typeName
-			-- Xe công thành chỉ có bên địch, chỉ huy chỉ có bên ta.
-			local skip = (team == "Ally" and config.siege) or (team == "Enemy" and typeName == "Commander")
+			-- Xe công thành và trùm chỉ có bên địch, chỉ huy chỉ có bên ta.
+			local skip = (team == "Ally" and (config.siege or config.boss)) or (team == "Enemy" and typeName == "Commander")
 			if not skip and not units:FindFirstChild(name) then
 				local model = newModel(name)
 				buildUnit(model, config, palette)

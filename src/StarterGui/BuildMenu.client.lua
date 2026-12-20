@@ -150,8 +150,7 @@ local function refreshCommander()
 	local level = player:GetAttribute("CommanderLevel") or 1
 	local dead = math.ceil((player:GetAttribute("CommanderRespawnAt") or 0) - now)
 	commanderTitle.Text = "👑 Chỉ huy cấp " .. level .. (dead > 0 and " · hồi sinh " .. dead .. "s" or "")
-	local castle = GameConfig.Castle[keep:GetAttribute("Level") or 1]
-	armyLabel.Text = "Quân số: " .. (player:GetAttribute("ArmyCount") or 0) .. " / " .. castle.armyCap
+	armyLabel.Text = "Quân số: " .. (player:GetAttribute("ArmyCount") or 0) .. " / " .. (GameState:GetAttribute("ArmyCap") or 0)
 
 	local cost = GameConfig.Commander.costs[level]
 	commanderUpgrade.Text = cost and ("Nâng cấp (" .. cost .. " vàng)") or "Đã đạt cấp tối đa"
@@ -167,7 +166,9 @@ end
 
 ---------------------------------------------------------------- Bảng mục đang chọn
 
-local selected = nil
+local selected = nil -- công trình đang chọn
+local squad = {} -- các lính đang chọn
+local confirmDismiss = false -- giải ngũ cả nhóm phải bấm hai lần
 local choices = {} -- [số thứ tự nút nâng cấp] = tên nhánh, chỉ có ở cấp rẽ nhánh
 local infoTitle = UI.Label({
 	Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 8), TextSize = 16, TextXAlignment = LEFT,
@@ -177,18 +178,16 @@ local infoBody = UI.Label({
 	TextColor3 = Colors.Muted, TextWrapped = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top,
 })
 
+local refreshInfo
 local upgradeButtons = {}
 for index = 1, 2 do
 	upgradeButtons[index] = UI.Button({
 		Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 178 + (index - 1) * 38),
 		BackgroundColor3 = Colors.Good, TextSize = 13,
 	}, function()
-		if not selected then
-			return
-		end
-		if selected:GetAttribute("UnitType") then
-			ClientBus.OrderRequested:Fire("Unit")
-		else
+		if #squad > 0 then
+			ClientBus.OrderRequested:Fire(index == 1 and "Unit" or "Face")
+		elseif selected then
 			Remotes.UpgradeBuilding:FireServer(selected, choices[index])
 		end
 	end)
@@ -196,9 +195,13 @@ end
 local sellButton = UI.Button({
 	Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 256), BackgroundColor3 = Colors.Bad, TextSize = 13,
 }, function()
-	if selected then
-		local remote = selected:GetAttribute("UnitType") and Remotes.DismissUnit or Remotes.SellBuilding
-		remote:FireServer(selected)
+	if #squad > 1 and not confirmDismiss then
+		confirmDismiss = true
+		refreshInfo()
+	elseif #squad > 0 then
+		Remotes.DismissUnits:FireServer(squad)
+	elseif selected then
+		Remotes.SellBuilding:FireServer(selected)
 	end
 end)
 local info = UI.Panel({
@@ -208,12 +211,13 @@ local info = UI.Panel({
 
 local BUILDING_STATS = {
 	{ "damage", "Sát thương", tostring }, { "range", "Tầm bắn", tostring }, { "interval", "Giây mỗi phát", tostring },
-	{ "income", "Vàng mỗi 10 giây", tostring }, { "damageBonus", "Sát thương lính", percent },
+	{ "splash", "Bán kính nổ", tostring },
+	{ "income", "Vàng mỗi 10 giây", tostring }, { "housing", "Giới hạn lính cộng thêm", tostring }, { "damageBonus", "Sát thương lính", percent },
 	{ "healthBonus", "Máu lính", percent }, { "attackSpeed", "Tốc độ đánh", percent },
 }
 
-local function healthLine()
-	return "Máu: " .. math.ceil(selected:GetAttribute("Health") or 0) .. " / " .. math.ceil(selected:GetAttribute("MaxHealth") or 0)
+local function healthLine(model)
+	return "Máu: " .. math.ceil(model:GetAttribute("Health") or 0) .. " / " .. math.ceil(model:GetAttribute("MaxHealth") or 0)
 end
 
 local function setUpgrade(index, label, cost, branch)
@@ -238,7 +242,7 @@ local function describeBuilding()
 	local mine = owner == player.UserId or owner == 0
 
 	infoTitle.Text = config.icon .. " " .. config.displayName .. (maxLevel > 1 and " · cấp " .. level or "")
-	local lines = { healthLine() }
+	local lines = { healthLine(selected) }
 	for _, entry in ipairs(BUILDING_STATS) do
 		local key, name, format = entry[1], entry[2], entry[3]
 		local now, after = stats[key], nextStats and nextStats[key]
@@ -272,43 +276,77 @@ local function describeBuilding()
 	sellButton.Text = "Bán +" .. math.floor((selected:GetAttribute("Invested") or 0) * GameConfig.SELL_REFUND * ratio)
 end
 
-local function describeUnit()
-	local config = UnitConfig.Types[selected:GetAttribute("UnitType")]
-	infoTitle.Text = config.icon .. " " .. config.displayName
-	infoBody.Text = table.concat({
-		healthLine(),
-		"Sát thương gốc: " .. config.damage,
-		"Tầm đánh: " .. config.range,
-		config.description or "Vòng sáng là phạm vi của Ban Phước.",
-	}, "\n")
-	upgradeButtons[1].Visible = true
-	upgradeButtons[1].Text = "Di chuyển"
-	upgradeButtons[1].BackgroundColor3 = Colors.Accent
-	sellButton.Visible = config.cost ~= nil
-	sellButton.Text = "Cho giải ngũ"
+local function describeSquad()
+	local dismissable = 0
+	for _, model in ipairs(squad) do
+		if UnitConfig.Types[model:GetAttribute("UnitType")].cost then
+			dismissable = dismissable + 1
+		end
+	end
+	if #squad == 1 then
+		local config = UnitConfig.Types[squad[1]:GetAttribute("UnitType")]
+		infoTitle.Text = config.icon .. " " .. config.displayName
+		infoBody.Text = table.concat({
+			healthLine(squad[1]),
+			"Sát thương gốc: " .. config.damage,
+			"Tầm đánh: " .. config.range,
+			config.description or "Vòng sáng là phạm vi của Ban Phước.",
+		}, "\n")
+	else
+		-- Đếm theo loại, đúng thứ tự cửa hàng.
+		local counts = {}
+		for _, model in ipairs(squad) do
+			local name = model:GetAttribute("UnitType")
+			counts[name] = (counts[name] or 0) + 1
+		end
+		local lines = {}
+		if counts.Commander then
+			table.insert(lines, "👑 Chỉ Huy")
+		end
+		for _, name in ipairs(UnitConfig.Order) do
+			if counts[name] then
+				table.insert(lines, counts[name] .. " × " .. UnitConfig.Types[name].displayName)
+			end
+		end
+		infoTitle.Text = "⚔️ Đã chọn " .. #squad .. " quân"
+		infoBody.Text = table.concat(lines, "\n")
+	end
+	for index, text in ipairs({ "Di chuyển", "Xoay hướng" }) do
+		upgradeButtons[index].Visible = true
+		upgradeButtons[index].Text = text
+		upgradeButtons[index].BackgroundColor3 = Colors.Accent
+	end
+	sellButton.Visible = dismissable > 0
+	sellButton.Text = confirmDismiss and "Bấm lần nữa để giải ngũ " .. dismissable .. " lính"
+		or (#squad > 1 and "Cho giải ngũ " .. dismissable .. " lính" or "Cho giải ngũ")
 end
 
-local function refreshInfo()
-	info.Visible = selected ~= nil
+function refreshInfo()
+	info.Visible = selected ~= nil or #squad > 0
 	upgradeButtons[1].Visible = false
 	upgradeButtons[2].Visible = false
 	table.clear(choices)
-	if selected and selected:GetAttribute("UnitType") then
-		describeUnit()
+	if #squad > 0 then
+		describeSquad()
 	elseif selected then
 		describeBuilding()
 	end
 end
 
 local selectionConnection = nil
-ClientBus.SelectionChanged:Connect(function(model)
+ClientBus.SelectionChanged:Connect(function(model, units)
 	if selectionConnection then
 		selectionConnection:Disconnect()
 		selectionConnection = nil
 	end
 	selected = model
-	if model then
-		selectionConnection = model.AttributeChanged:Connect(refreshInfo)
+	squad = units
+	confirmDismiss = false
+	local watched = model or (#units == 1 and units[1])
+	if watched then
+		selectionConnection = watched.AttributeChanged:Connect(function()
+			refreshInfo()
+		end)
 	end
 	refreshInfo()
 end)
@@ -327,10 +365,17 @@ end
 gold:GetPropertyChangedSignal("Value"):Connect(refreshCards)
 keep:GetAttributeChangedSignal("Level"):Connect(refreshCards)
 
+-- Nhắc cách điều khiển khi đang chọn lính.
+local function refreshHint()
+	hint.Text = #squad > 0 and "Chuột phải: tới đây · giữ chuột phải rồi kéo: chọn hướng nhìn · R: xoay 45° · X: bỏ chọn" or ""
+end
+ClientBus.SelectionChanged:Connect(refreshHint)
+
 local ORDER_HINTS = {
 	Commander = "Chọn nơi chỉ huy sẽ tới",
 	Rally = "Chọn nơi tập hợp toàn quân",
 	Unit = "Chọn vị trí đóng quân mới",
+	Face = "Chọn hướng cho lính quay mặt về",
 }
 
 ClientBus.ModeChanged:Connect(function(mode, name)
@@ -344,11 +389,11 @@ ClientBus.ModeChanged:Connect(function(mode, name)
 		hint.Text = BuildingConfig.Types[name].description .. "  (R: xoay · X: hủy · giữ chuột: xây liên tiếp)"
 	elseif mode == "Recruit" then
 		local config = UnitConfig.Types[name]
-		hint.Text = "Sát thương " .. config.damage .. " · Máu " .. config.health .. " · " .. config.description .. "  (X: hủy)"
+		hint.Text = "Sát thương " .. config.damage .. " · Máu " .. config.health .. " · " .. config.description .. "  (R: xoay hướng · X: hủy)"
 	elseif mode == "Order" then
 		hint.Text = ORDER_HINTS[name] .. "  (X: hủy)"
 	else
-		hint.Text = ""
+		refreshHint()
 	end
 end)
 
