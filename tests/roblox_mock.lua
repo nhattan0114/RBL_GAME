@@ -419,7 +419,9 @@ local game_ = create("DataModel")
 local services, closers = {}, {}
 Mock.heartbeat, Mock.renderStepped = newSignal(), newSignal()
 local renderSteps = {}
+Mock.studio = true
 services.RunService = {
+	IsStudio = function() return Mock.studio end,
 	Heartbeat = Mock.heartbeat, RenderStepped = Mock.renderStepped,
 	BindToRenderStep = function(_, name, priority, f) assert(type(priority) == "number") renderSteps[name] = f end,
 	UnbindFromRenderStep = function(_, name) renderSteps[name] = nil end,

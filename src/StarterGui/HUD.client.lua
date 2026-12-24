@@ -143,7 +143,10 @@ local function refreshTop()
 			.. (GameState:GetAttribute("NextBoss") and " · 👹 Khổng Lồ" or "")
 	else
 		nightLabel.Text = "Đêm " .. night .. "/" .. total .. "  ·  " .. weather
-		previewLabel.Text = "Còn " .. (GameState:GetAttribute("EnemiesLeft") or 0) .. " địch"
+		local nextWave = GameState:GetAttribute("NextWaveIn") or 0
+		previewLabel.Text = "Đợt " .. (GameState:GetAttribute("Wave") or 0) .. "/" .. WaveConfig.WAVES_PER_NIGHT
+			.. " · còn " .. (GameState:GetAttribute("EnemiesLeft") or 0) .. " địch"
+			.. (nextWave > 0 and " · đợt sau: " .. nextWave .. " giây" or "")
 	end
 end
 
@@ -170,7 +173,7 @@ local function refreshGold()
 	refreshKeep()
 end
 
-for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Weather", "NextSoldiers", "NextGates", "NextSiege", "NextBoss" }) do
+for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Wave", "NextWaveIn", "Weather", "NextSoldiers", "NextGates", "NextSiege", "NextBoss" }) do
 	GameState:GetAttributeChangedSignal(name):Connect(refreshTop)
 end
 GameState:GetAttributeChangedSignal("Phase"):Connect(refreshMenu)

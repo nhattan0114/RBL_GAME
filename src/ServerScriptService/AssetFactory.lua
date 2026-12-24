@@ -116,10 +116,12 @@ local function flag(model, x, y, z, color)
 	Shapes.Wedge(model, "FlagTail", Vector3.new(0.1, 0.55, 0.7), CFrame.new(x, y + 3.02, z + 1.9) * CFrame.Angles(0, math.pi, 0), color, M.Fabric)
 end
 
--- Tường dài 1 ô gồm 4 nhánh từ tâm ra mép ô. BuildingServer chỉ giữ lại nhánh nối với ô bên cạnh.
--- buildArm(nhánh, at): at(x, y, d) là điểm cách tâm `d` studs dọc theo nhánh.
-local function wallArms(model, buildArm)
-	for index, name in ipairs({ "ArmN", "ArmW", "ArmS", "ArmE" }) do
+-- Chi tiết lặp lại ở 4 phía: "Arm" là nhánh nối từ tâm ra mép ô, "Rail" là mặt ngoài và lan can tường.
+-- BuildingServer giữ hay ẩn từng phía theo ô bên cạnh.
+-- buildArm(nhánh, at): at(x, y, d) là điểm cách tâm `d` studs về phía đó.
+local function fourSides(model, prefix, buildArm)
+	for index, side in ipairs({ "N", "W", "S", "E" }) do
+		local name = prefix .. side
 		local arm = Instance.new("Model")
 		arm.Name = name
 		local turn = CFrame.Angles(0, (index - 1) * math.pi / 2, 0)
@@ -147,22 +149,43 @@ local function palisadeArm(height)
 	end
 end
 
+-- Tường dày 5 x 5 studs, lấn sang mỗi ô bên cạnh nửa stud nên các đoạn liền nhau không hở.
+local WALL_SIDE = 5
+
+-- Tường gỗ: ruột đất nện, sàn ván trên mặt, cọc nhọn vây quanh phía hở.
 function builders.WoodWall(model)
-	wallArms(model, palisadeArm(6))
+	local top = BuildingConfig.Types.WoodWall.walkHeight
+	Shapes.Box(model, "Core", Vector3.new(WALL_SIDE - 0.5, top - 0.3, WALL_SIDE - 0.5), CFrame.new(0, (top - 0.3) / 2, 0), DARK_WOOD, M.Wood)
+	Shapes.Box(model, "Deck", Vector3.new(WALL_SIDE, 0.3, WALL_SIDE), CFrame.new(0, top - 0.15, 0), LIGHT_WOOD, M.WoodPlanks)
+	fourSides(model, "Rail", function(rail, at)
+		for index = 1, 4 do
+			local x = (index - 2.5) * 1.25
+			local inner = index == 2 or index == 3
+			local height = top + (inner and 1.3 or 1)
+			Shapes.Cylinder(rail, "Log", 1.2, height, at(x, height / 2, WALL_SIDE / 2 - 0.6), inner and WOOD or WOOD:Lerp(DARK_WOOD, 0.35), M.Wood)
+			Shapes.Cylinder(rail, "LogTip", 0.7, 0.5, at(x, height + 0.25, WALL_SIDE / 2 - 0.6), LIGHT_WOOD, M.Wood)
+		end
+		for _, y in ipairs({ top * 0.3, top * 0.8 }) do
+			Shapes.Box(rail, "Plank", Vector3.new(4, 0.6, 0.2), at(0, y, WALL_SIDE / 2), DARK_WOOD, M.Wood)
+			Shapes.Cylinder(rail, "Bolt", 0.24, 0.3, at(0, y, WALL_SIDE / 2 + 0.05) * CFrame.Angles(math.rad(90), 0, 0), IRON, M.Metal)
+		end
+	end)
 end
 
--- Tường gạch đá thấp có lỗ châu mai hai bên.
+-- Tường đá: khối đặc 5 x 5, phía hở ốp gạch và có lỗ châu mai.
 function builders.StoneWall(model)
-	Shapes.Box(model, "Core", Vector3.new(2.6, 5.4, 2.6), CFrame.new(0, 2.7, 0), STONE, M.Concrete)
-	wallArms(model, function(arm, at)
-		Shapes.Box(arm, "Body", Vector3.new(2.6, 5.4, 2), at(0, 2.7, 1), STONE, M.Concrete)
-		Shapes.Box(arm, "Plinth", Vector3.new(3, 0.8, 2), at(0, 0.4, 1), DARK_STONE, M.Concrete)
-		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.2), at(0, 1.6, 0.8), LIGHT_STONE, M.Concrete)
-		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 0.9), at(0, 2.8, 1.5), DARK_STONE, M.Concrete)
-		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.1), at(0, 4, 0.7), LIGHT_STONE, M.Concrete)
-		Shapes.Box(arm, "Ledge", Vector3.new(3, 0.4, 2), at(0, 5.3, 1), LIGHT_STONE, M.Concrete)
-		for _, x in ipairs({ -1.05, 1.05 }) do
-			Shapes.Box(arm, "Merlon", Vector3.new(0.9, 1.2, 1.2), at(x, 6.1, 1), x < 0 and STONE or LIGHT_STONE, M.Concrete)
+	local top = BuildingConfig.Types.StoneWall.walkHeight
+	Shapes.Box(model, "Core", Vector3.new(WALL_SIDE, top, WALL_SIDE), CFrame.new(0, top / 2, 0), STONE, M.Concrete)
+	fourSides(model, "Rail", function(rail, at)
+		local face = WALL_SIDE / 2
+		Shapes.Box(rail, "Plinth", Vector3.new(4, 0.8, 0.4), at(0, 0.4, face), DARK_STONE, M.Concrete)
+		Shapes.Box(rail, "Brick", Vector3.new(1.4, 1, 0.16), at(-0.9, 1.7, face), LIGHT_STONE, M.Concrete)
+		Shapes.Box(rail, "Brick", Vector3.new(1.1, 1, 0.16), at(0.8, 2.9, face), DARK_STONE, M.Concrete)
+		Shapes.Box(rail, "Brick", Vector3.new(1.3, 1, 0.16), at(-0.5, 4.1, face), LIGHT_STONE, M.Concrete)
+		Shapes.Box(rail, "Ledge", Vector3.new(4, 0.4, 0.3), at(0, top - 0.3, face), LIGHT_STONE, M.Concrete)
+		Shapes.Box(rail, "Parapet", Vector3.new(WALL_SIDE, 0.6, 0.6), at(0, top + 0.3, face - 0.3), STONE, M.Concrete)
+		for _, x in ipairs({ -1, 1 }) do
+			Shapes.Box(rail, "Merlon", Vector3.new(1, 1, 0.6), at(x, top + 1.1, face - 0.3), x < 0 and STONE or LIGHT_STONE, M.Concrete)
 		end
 	end)
 end
@@ -250,7 +273,7 @@ function builders.WoodTower(model)
 		banner(model, CFrame.Angles(0, side, 0) * CFrame.new(0, 9.1, -2.15), 1.4, 2.1)
 	end
 	towerArcher(model, 9.1)
-	wallArms(model, palisadeArm(5.2))
+	fourSides(model, "Arm", palisadeArm(5.2))
 end
 
 -- Phần thân tháp đá vuông: gạch góc so le, khe bắn tên, gờ và lỗ châu mai trên đỉnh.
@@ -424,6 +447,22 @@ local PALETTES = {
 		shirt = Color3.fromRGB(150, 120, 96), vest = Color3.fromRGB(70, 48, 40),
 	},
 }
+-- Màu riêng của pháp sư và anh hùng, đè lên bảng màu của đội.
+local UNIT_PALETTES = {
+	Paladin = {
+		cloth = Color3.fromRGB(244, 236, 214), metal = Color3.fromRGB(206, 210, 216), trim = Color3.fromRGB(240, 190, 70),
+		cape = Color3.fromRGB(238, 228, 200), shield = Color3.fromRGB(206, 210, 216),
+	},
+	Archmage = {
+		cloth = Color3.fromRGB(34, 42, 96), metal = Color3.fromRGB(176, 144, 84), trim = Color3.fromRGB(226, 182, 96),
+		cape = Color3.fromRGB(28, 30, 78), hair = Color3.fromRGB(214, 216, 224), glow = Color3.fromRGB(90, 220, 255),
+	},
+	Shieldbearer = {
+		cloth = Color3.fromRGB(122, 28, 38), metal = Color3.fromRGB(150, 156, 166), trim = Color3.fromRGB(220, 170, 72),
+		cape = Color3.fromRGB(122, 28, 38), hair = Color3.fromRGB(92, 52, 32), glow = Color3.fromRGB(255, 196, 96),
+	},
+	Mage = { hair = Color3.fromRGB(92, 58, 36), glow = Color3.fromRGB(255, 140, 40) },
+}
 local DARK = Color3.fromRGB(30, 28, 32)
 local GIANT_SKIN = Color3.fromRGB(150, 168, 118)
 
@@ -478,6 +517,24 @@ end
 
 local FORWARD = CFrame.Angles(math.rad(90), 0, 0) -- đặt trụ đứng nằm dọc theo hướng nhìn
 
+-- Vòng tròn dựng đứng ghép từ nhiều đoạn thẳng, tâm tại cframe, quay mặt về trước.
+local function hoop(k, parent, name, cframe, radius, count, thickness, color)
+	local length = 2 * math.pi * radius / count * 1.05
+	for index = 1, count do
+		local turn = CFrame.Angles(0, 0, index * math.pi * 2 / count)
+		attach(parent, k.box(name, length, thickness, thickness, cframe * turn * CFrame.new(0, radius * k.scale, 0), color, M.Neon)).CastShadow = false
+	end
+end
+
+-- Mặt trời: đĩa tròn và tám tia.
+local function sunEmblem(k, parent, cframe, size, color)
+	attach(parent, k.cyl("Sun", size, 0.12, cframe * FORWARD, color, M.Metal))
+	for index = 0, 7 do
+		local turn = CFrame.Angles(0, 0, index * math.pi / 4)
+		attach(parent, k.box("SunRay", size * 0.16, size * 0.45, 0.08, cframe * turn * CFrame.new(0, size * 0.72 * k.scale, 0), color, M.Metal))
+	end
+end
+
 local heads = {}
 
 -- Nông dân: mũ rơm rộng vành.
@@ -525,6 +582,53 @@ function heads.Crown(k, head, p)
 	for index = 0, 4 do
 		local turn = CFrame.Angles(0, index * math.pi * 2 / 5, 0)
 		attach(head, k.ball("CrownJewel", 0.3, k.at(0, 5.28, 0) * turn * CFrame.new(0, 0, -0.75), p.trim, M.Metal))
+	end
+end
+
+-- Thánh kỵ sĩ: mũ kín mặt viền vàng, chùm lông trắng và vầng hào quang sau đầu.
+function heads.Winged(k, head, p)
+	heads.Visor(k, head, { metal = p.metal, trim = p.cloth, cloth = p.cloth }, true)
+	attach(head, k.box("HelmetRidge", 0.16, 0.9, 0.16, k.at(0, 5.1, -0.66), p.trim, M.Metal))
+	attach(head, k.egg("PlumeTail", 0.34, 0.6, 1.5, k.at(0, 5.2, 1.2) * CFrame.Angles(math.rad(35), 0, 0), p.cloth, M.Fabric))
+	local center = k.at(0, 4.9, 1)
+	hoop(k, head, "Halo", center, 1.35, 16, 0.1, p.trim)
+	for index = 0, 3 do
+		attach(head, k.box("HaloStar", 0.16, 0.7, 0.1, center * CFrame.Angles(0, 0, index * math.pi / 2) * CFrame.new(0, 1.5 * k.scale, 0), p.trim, M.Neon))
+	end
+end
+
+-- Khiên hiệp sĩ: mũ sắt lật mặt nạ lên trán, lộ mặt và bộ râu nâu.
+function heads.OpenVisor(k, head, p)
+	attach(head, k.egg("Helmet", 1.52, 1, 1.5, k.at(0, 5.12, 0.12), p.metal, M.Metal))
+	attach(head, k.box("HelmetBack", 1.36, 0.95, 0.5, k.at(0, 4.4, 0.5), p.metal, M.Metal))
+	attach(head, k.box("HelmetRidge", 0.14, 0.3, 1.2, k.at(0, 5.5, 0.1), p.metal, M.Metal))
+	local visor = k.at(0, 5.14, -0.66) * CFrame.Angles(math.rad(28), 0, 0)
+	attach(head, k.box("VisorPlate", 1.4, 0.55, 0.3, visor, p.metal, M.Metal))
+	for x = -2, 2 do
+		attach(head, k.box("VisorSlit", 0.1, 0.34, 0.06, visor * CFrame.new(x * 0.22 * k.scale, 0, -0.15 * k.scale), DARK))
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		attach(head, k.box("CheekGuard", 0.2, 0.85, 0.7, k.at(side * 0.68, 4.35, 0), p.metal, M.Metal))
+		attach(head, k.ball("Rivet", 0.24, k.at(side * 0.78, 4.9, -0.2), p.trim, M.Metal))
+	end
+	attach(head, k.egg("Beard", 0.95, 0.55, 0.45, k.at(0, 4.02, -0.42), p.hair))
+end
+
+function heads.ShortHair(k, head, p)
+	attach(head, k.egg("Hair", 1.42, 0.95, 1.36, k.at(0, 4.85, 0.14), p.hair))
+	for x = -1, 1 do
+		attach(head, k.egg("Fringe", 0.5, 0.4, 0.5, k.at(x * 0.36, 5.08, -0.42) * CFrame.Angles(0, 0, x * 0.4), p.hair))
+	end
+end
+
+-- Đại pháp sư: tóc dài bạc, râu, mắt sáng xanh.
+function heads.LongHair(k, head, p)
+	attach(head, k.egg("Hair", 1.46, 1.05, 1.4, k.at(0, 4.8, 0.16), p.hair))
+	attach(head, k.egg("HairBack", 1.4, 2, 0.7, k.at(0, 4.1, 0.55), p.hair))
+	attach(head, k.egg("Beard", 0.6, 0.75, 0.34, k.at(0, 3.95, -0.52), p.hair))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(head, k.egg("HairSide", 0.36, 1.5, 0.6, k.at(side * 0.66, 4.15, -0.05), p.hair))
+		attach(head, k.ball("Eye", 0.15, k.at(side * 0.2, 4.55, -0.6), p.glow, M.Neon))
 	end
 end
 
@@ -583,6 +687,80 @@ function outfits.ranger(k, torso, p, elite)
 	return { color = p.leather, sleeve = p.leather, leg = p.vest, boot = DARK_WOOD, shoulder = elite and p.trim }
 end
 
+-- Thánh kỵ sĩ: giáp bạc viền vàng, áo choàng trắng có mặt trời, cánh trên vai.
+function outfits.paladin(k, torso, p)
+	local dress = outfits.knight(k, torso, p, true)
+	attach(torso, k.box("Tabard", 1.1, 1.5, 1.2, k.at(0, 3.1, 0), p.cloth, M.Fabric))
+	attach(torso, k.box("TabardSkirt", 0.8, 1.4, 1.2, k.at(0, 1.55, 0), p.cloth, M.Fabric))
+	sunEmblem(k, torso, k.at(0, 3.2, -0.65), 0.5, p.trim)
+	for _, side in ipairs({ -1, 1 }) do
+		for index = 0, 2 do -- ba lông vũ xòe dần
+			attach(torso, k.egg("WingFeather", 0.16, 1.5 - index * 0.25, 0.45,
+				k.at(side * (1.25 + index * 0.28), 4.5 - index * 0.16, 0.2) * CFrame.Angles(0, 0, -side * (0.35 + index * 0.3)), p.cloth, M.Fabric))
+		end
+	end
+	return dress
+end
+
+-- Khiên hiệp sĩ: giáp thép nặng, giáp vai xếp lớp, váy lưới sắt và đai da.
+function outfits.warden(k, torso, p)
+	local mail = p.metal:Lerp(DARK, 0.55)
+	attach(torso, k.box("Breastplate", 1.8, 1.45, 1.14, k.at(0, 3.14, 0), p.metal, M.Metal))
+	attach(torso, k.box("Ridge", 0.14, 1.3, 0.1, k.at(0, 3.14, -0.6), p.metal, M.Metal))
+	attach(torso, k.box("Mail", 1.78, 0.95, 1.12, k.at(0, 1.75, 0), mail, M.DiamondPlate))
+	attach(torso, k.box("Belt", 1.86, 0.22, 1.2, k.at(0, 2.42, 0), p.leather))
+	attach(torso, k.box("Belt", 1.86, 0.2, 1.2, k.at(0, 2.16, 0) * CFrame.Angles(0, 0, 0.12), p.leather))
+	attach(torso, k.box("Buckle", 0.34, 0.3, 0.1, k.at(0, 2.42, -0.62), p.trim, M.Metal))
+	attach(torso, k.egg("Collar", 1.7, 0.6, 1.4, k.at(0, 3.88, 0.12), p.cloth, M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Tasset", 0.72, 0.75, 1.2, k.at(side * 0.52, 1.88, 0) * CFrame.Angles(0, 0, side * 0.1), p.metal, M.Metal))
+		for index = 0, 2 do
+			attach(torso, k.egg("Pauldron", 1.1 - index * 0.06, 0.55, 1.25 - index * 0.08, k.at(side * (1.2 + index * 0.06), 4 - index * 0.26, 0), p.metal, M.Metal))
+		end
+	end
+	return { color = p.metal, sleeve = mail, leg = p.metal, boot = p.metal, metalLegs = true, shoulder = p.metal, gloves = p.metal }
+end
+
+-- Pháp sư: áo xanh viền đỏ, dây đai da chéo ngực, giáp vai da, lửa trên tay trái.
+function outfits.mage(k, torso, p, elite)
+	attach(torso, k.box("Strap", 0.26, 2.2, 1.04, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, 0.68), p.leather))
+	attach(torso, k.box("Strap", 0.26, 2.2, 1.02, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, -0.68), p.leather))
+	attach(torso, k.box("Belt", 1.76, 0.34, 1.08, k.at(0, 2.2, 0), p.leather))
+	attach(torso, k.box("Pouch", 0.5, 0.5, 0.3, k.at(-0.62, 1.95, -0.6), p.leather))
+	attach(torso, k.box("Collar", 1.1, 0.3, 1.04, k.at(0, 3.85, 0), Color3.fromRGB(150, 44, 40), M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Robe", 0.14, 1.5, 1.1, k.at(side * 0.86, 1.45, 0), p.cloth, M.Fabric))
+		attach(torso, k.box("RobeTrim", 0.16, 0.14, 1.14, k.at(side * 0.86, 0.75, 0), Color3.fromRGB(150, 44, 40), M.Fabric))
+	end
+	attach(torso, k.box("Robe", 1.72, 1.5, 0.14, k.at(0, 1.45, 0.52), p.cloth, M.Fabric))
+	return { color = p.cloth, sleeve = p.cloth, leg = p.vest, boot = p.leather, shoulder = elite and p.trim or p.leather, gloves = p.leather }
+end
+
+-- Đại pháp sư: áo choàng xanh đêm viền vàng, điểm sao; sau lưng là vòng phép tám ấn.
+function outfits.archmage(k, torso, p)
+	attach(torso, k.box("Breastplate", 1.3, 0.8, 1.1, k.at(0, 3.45, 0), p.trim, M.Metal))
+	attach(torso, k.ball("Gem", 0.34, k.at(0, 3.45, -0.6), p.glow, M.Neon))
+	attach(torso, k.box("Belt", 1.78, 0.3, 1.08, k.at(0, 2.25, 0), p.trim, M.Metal))
+	attach(torso, k.box("Robe", 0.6, 1.7, 0.12, k.at(0, 1.35, -0.55), p.cloth, M.Fabric))
+	attach(torso, k.box("Robe", 1.9, 1.8, 0.14, k.at(0, 1.3, 0.55), p.cloth, M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Robe", 0.14, 1.8, 1.2, k.at(side * 0.95, 1.3, 0) * CFrame.Angles(0, 0, side * 0.12), p.cloth, M.Fabric))
+		attach(torso, k.box("RobeTrim", 0.16, 0.12, 1.24, k.at(side * 1.05, 0.42, 0), p.trim, M.Metal))
+		for index = 0, 2 do
+			attach(torso, k.ball("Star", 0.1, k.at(side * (0.35 + index * 0.18), 1 + index * 0.5, 0.64), p.glow, M.Neon))
+		end
+	end
+	local center = k.at(0, 4, 1.25)
+	hoop(k, torso, "RuneInner", center, 1.7, 16, 0.07, p.glow)
+	hoop(k, torso, "RuneOuter", center, 2.6, 24, 0.09, p.trim)
+	for index = 0, 7 do
+		local spot = center * CFrame.Angles(0, 0, index * math.pi / 4) * CFrame.new(0, 2.6 * k.scale, 0)
+		attach(torso, k.cyl("Seal", 0.6, 0.1, spot * FORWARD, p.trim, M.Metal))
+		attach(torso, k.ball("SealGem", 0.32, spot, p.glow, M.Neon))
+	end
+	return { color = p.cloth, sleeve = p.cloth, leg = DARK, boot = p.metal, shoulder = p.metal, gloves = p.skin }
+end
+
 function outfits.giant(k, torso, p)
 	attach(torso, k.egg("Belly", 2.1, 2, 1.7, k.at(0, 2.7, -0.2), GIANT_SKIN))
 	attach(torso, k.box("Strap", 0.3, 2.3, 1.3, k.at(0, 3, 0) * CFrame.Angles(0, 0, 0.7), p.leather))
@@ -611,12 +789,19 @@ local function newGrip(k, hand, x, length, color)
 	return attach(hand, k.cyl("Grip", 0.2, length, k.at(x, 2.2, -0.4), color, M.Wood), "WeaponJoint", k.at(x, 2.2, -0.4))
 end
 
-function weapons.Sword(k, hand, _, p, elite)
+function weapons.Sword(k, hand, _, p, elite, look)
 	local long = elite and 3.3 or 2.8
 	local grip = newGrip(k, hand, HAND, 0.7, DARK_WOOD)
 	attach(grip, k.box("Guard", 0.95, 0.18, 0.26, k.at(HAND, 2.6, -0.4), elite and p.trim or p.metal, M.Metal))
 	attach(grip, k.ball("Pommel", 0.3, k.at(HAND, 1.8, -0.4), elite and p.trim or p.metal, M.Metal))
-	attach(grip, k.box("Blade", 0.34, long, 0.12, k.at(HAND, 2.65 + long / 2, -0.4), STEEL, M.Metal))
+	local blade = attach(grip, k.box("Blade", 0.34, long, 0.12, k.at(HAND, 2.65 + long / 2, -0.4), look.flame and Color3.fromRGB(255, 214, 130) or STEEL, look.flame and M.Neon or M.Metal))
+	if look.flame then
+		local fire = Instance.new("Fire")
+		fire.Size = 3
+		fire.Heat = 4
+		fire.Color = Color3.fromRGB(255, 180, 70)
+		fire.Parent = blade
+	end
 	attach(grip, k.box("BladeTip", 0.24, 0.24, 0.11, k.at(HAND, 2.65 + long, -0.4) * CFrame.Angles(0, 0, math.rad(45)), STEEL, M.Metal))
 	marker(k, grip, "TrailBase", k.at(HAND, 3.2, -0.4))
 	marker(k, grip, "TrailTip", k.at(HAND, 2.7 + long, -0.4))
@@ -680,6 +865,17 @@ function weapons.Bow(k, _, off, p, elite)
 	arrow.Transparency = 1
 end
 
+-- Trượng phép: đầu trượng và lòng bàn tay trái phát sáng cùng màu phép.
+function weapons.Staff(k, hand, off, p, elite)
+	local grip = shaft(k, hand, 5.4, DARK_WOOD)
+	attach(grip, k.cyl("StaffCollar", 0.36, 0.3, k.at(HAND, 5.5, -0.4), p.trim, M.Metal))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(grip, k.box("StaffClaw", 0.14, 0.8, 0.2, k.at(HAND + side * 0.34, 5.9, -0.4) * CFrame.Angles(0, 0, -side * 0.35), p.trim, M.Metal))
+	end
+	attach(grip, k.egg("StaffCrystal", 0.46, elite and 1.2 or 0.7, 0.46, k.at(HAND, 6.1, -0.4), p.glow, M.Neon))
+	attach(off, k.egg("PalmGlow", 0.5, 0.7, 0.5, k.at(-HAND, 1.6, -0.45), p.glow, M.Neon)).CastShadow = false
+end
+
 function weapons.Club(k, hand, _, p)
 	local grip = newGrip(k, hand, HAND, 1.4, DARK_WOOD)
 	attach(grip, k.cyl("ClubNeck", 0.5, 1.6, k.at(HAND, 3.4, -0.4), WOOD, M.Wood))
@@ -693,7 +889,7 @@ function weapons.Club(k, hand, _, p)
 end
 
 -- Khiên hình giọt nước: nửa trên vuông, nửa dưới vát nhọn, viền kim loại và hoa văn vàng.
-local function heaterShield(k, torso, p, elite)
+local function heaterShield(k, torso, p, elite, sun)
 	local face = k.at(-1.05, 2.75, -1) * CFrame.Angles(0, 0.2, 0)
 	local function plate(name, grow, depth, color, material)
 		attach(torso, k.box(name, 1.6 + grow, 1.3 + grow * 0.5, 0.16, face * CFrame.new(0, 0.55 * k.scale, -depth * k.scale), color, material))
@@ -704,8 +900,12 @@ local function heaterShield(k, torso, p, elite)
 		end
 	end
 	plate("ShieldRim", 0.26, 0, elite and p.trim or p.metal, M.Metal)
-	plate("Shield", 0, 0.1, p.cloth, M.SmoothPlastic)
+	plate("Shield", 0, 0.1, p.shield or p.cloth, M.SmoothPlastic)
 	local front = -0.22 * k.scale
+	if sun then
+		sunEmblem(k, torso, face * CFrame.new(0, 0.2 * k.scale, front), 0.6, p.trim)
+		return
+	end
 	attach(torso, k.box("Emblem", 0.18, 1.3, 0.08, face * CFrame.new(0, 0.1 * k.scale, front), p.trim, M.Metal))
 	attach(torso, k.box("Emblem", 0.75, 0.16, 0.08, face * CFrame.new(0, 0.05 * k.scale, front), p.trim, M.Metal))
 	attach(torso, k.egg("Emblem", 0.36, 0.6, 0.12, face * CFrame.new(0, 0.62 * k.scale, front), p.trim, M.Metal))
@@ -714,16 +914,54 @@ local function heaterShield(k, torso, p, elite)
 	end
 end
 
+-- Khiên tháp cao gần bằng người: ván gỗ, khung sắt đinh tán, huy hiệu sư tử vàng.
+local function towerShield(k, torso, p)
+	local face = k.at(-1.25, 2.22, -1.2) * CFrame.Angles(0, 0.12, 0)
+	local function on(x, y, z)
+		return face * CFrame.new(x * k.scale, y * k.scale, -z * k.scale)
+	end
+	for index = -1, 1 do
+		attach(torso, k.box("Plank", 0.62, 4.1, 0.2, on(index * 0.64, 0, 0), index == 0 and WOOD or DARK_WOOD, M.WoodPlanks))
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("ShieldFrame", 0.24, 4.4, 0.32, on(side * 0.98, 0, 0.02), IRON, M.Metal))
+		attach(torso, k.box("ShieldFrame", 2.2, 0.26, 0.32, on(0, side * 2.08, 0.02), IRON, M.Metal))
+		attach(torso, k.box("ShieldPoint", 0.4, 0.4, 0.26, on(0, side * 1.9, 0.03) * CFrame.Angles(0, 0, math.rad(45)), IRON, M.Metal))
+		for row = -2, 2 do
+			attach(torso, k.ball("Rivet", 0.17, on(side * 0.98, row * 0.98, 0.19), p.trim, M.Metal))
+		end
+	end
+	-- Huy hiệu: tấm khiên nhỏ viền vàng.
+	attach(torso, k.box("CrestRim", 1.3, 1.2, 0.1, on(0, 0.35, 0.14), p.trim, M.Metal))
+	attach(torso, k.box("CrestRim", 0.92, 0.92, 0.1, on(0, -0.25, 0.14) * CFrame.Angles(0, 0, math.rad(45)), p.trim, M.Metal))
+	attach(torso, k.box("Crest", 1.14, 1.04, 0.1, on(0, 0.35, 0.18), DARK, M.Metal))
+	attach(torso, k.box("Crest", 0.8, 0.8, 0.1, on(0, -0.25, 0.18) * CFrame.Angles(0, 0, math.rad(45)), DARK, M.Metal))
+	-- Sư tử đứng hai chân, nhìn sang trái: bờm, đầu, thân, chân trước, chân sau, đuôi.
+	local function lion(x, y, width, height, turn)
+		attach(torso, k.egg("Lion", width, height, 0.14, on(-x, y, 0.25) * CFrame.Angles(0, 0, -(turn or 0)), p.trim, M.Metal))
+	end
+	lion(0.02, 0.5, 0.46, 0.5)
+	lion(-0.16, 0.6, 0.3, 0.24)
+	lion(0.06, 0.08, 0.34, 0.8, 0.25)
+	lion(-0.24, 0.24, 0.42, 0.13, -0.5)
+	lion(-0.2, 0.02, 0.4, 0.13, 0.2)
+	lion(-0.08, -0.42, 0.16, 0.5, -0.4)
+	lion(0.2, -0.42, 0.16, 0.5, 0.35)
+	lion(0.38, 0.18, 0.12, 0.7, -0.25)
+	lion(0.42, 0.55, 0.2, 0.2)
+end
+
 local function buildHuman(model, config, palette, s, base, anchor, riding)
 	local k = bodyKit(model, base, s)
 	k.scale = s
-	local look, elite = config.look, config.elite
+	local look, elite = config.look, config.elite or config.hero
+	local plated = look.outfit == "knight" or look.outfit == "paladin" or look.outfit == "warden"
 	local giant = look.outfit == "giant"
 	local torso = attach(anchor, k.box(riding and "Rider" or "Torso", 1.66, 1.95, 0.96, k.at(0, 2.88, 0), palette.cloth),
 		riding and "RiderJoint" or "BodyJoint", k.at(0, 0.1, 0))
 	local dress = outfits[look.outfit](k, torso, palette, elite)
 	torso.Color = dress.color
-	if dress.metalLegs and look.outfit == "knight" then
+	if plated then
 		torso.Material = M.Metal
 	end
 
@@ -731,7 +969,7 @@ local function buildHuman(model, config, palette, s, base, anchor, riding)
 	heads[look.head](k, head, palette, elite)
 
 	local arms = {}
-	local metalArms = look.outfit == "knight"
+	local metalArms = plated
 	for name, side in pairs({ RightArm = 1, LeftArm = -1 }) do
 		local x = side * HAND
 		local arm = attach(torso, k.box(name, 0.76, 1.4, 0.84, k.at(x, 3.1, 0), dress.sleeve, metalArms and M.Metal or M.SmoothPlastic),
@@ -758,13 +996,15 @@ local function buildHuman(model, config, palette, s, base, anchor, riding)
 		end
 	end
 
-	weapons[look.weapon](k, arms.RightArm, arms.LeftArm, palette, elite)
-	if look.shield then
-		heaterShield(k, torso, palette, elite or look.head == "Crown")
+	weapons[look.weapon](k, arms.RightArm, arms.LeftArm, palette, elite, look)
+	if look.shield == "Tower" then
+		towerShield(k, torso, palette)
+	elseif look.shield then
+		heaterShield(k, torso, palette, elite or look.head == "Crown", look.sun)
 	end
 	if look.cape or (elite and not config.ranged) then
 		attach(torso, k.box("Cape", 1.7, 2.6, 0.14, k.at(0, 2.6, 0.78) * CFrame.Angles(math.rad(-9), 0, 0),
-			look.cape and Color3.fromRGB(176, 40, 48) or palette.cloth, M.Fabric))
+			look.cape and (palette.cape or Color3.fromRGB(176, 40, 48)) or palette.cloth, M.Fabric))
 	end
 end
 
@@ -882,11 +1122,15 @@ function AssetFactory.BuildAll()
 	for team, palette in pairs(PALETTES) do
 		for typeName, config in pairs(UnitConfig.Types) do
 			local name = team .. "_" .. typeName
-			-- Xe công thành và trùm chỉ có bên địch, chỉ huy chỉ có bên ta.
-			local skip = (team == "Ally" and (config.siege or config.boss)) or (team == "Enemy" and typeName == "Commander")
+			-- Xe công thành và trùm chỉ có bên địch, chỉ huy và anh hùng chỉ có bên ta.
+			local skip = (team == "Ally" and (config.siege or config.boss)) or (team == "Enemy" and (config.hero or typeName == "Commander"))
 			if not skip and not units:FindFirstChild(name) then
 				local model = newModel(name)
-				buildUnit(model, config, palette)
+				local colors = table.clone(palette)
+				for key, color in pairs(UNIT_PALETTES[typeName] or {}) do
+					colors[key] = color
+				end
+				buildUnit(model, config, colors)
 				model.Parent = units
 			end
 		end

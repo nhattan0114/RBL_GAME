@@ -40,6 +40,7 @@
 -- levels[1].cost là giá xây, levels[n].cost là giá nâng lên cấp n.
 -- branches: hai nhánh để chọn ở cấp 4, mỗi nhánh có thông số cấp 4 và 5.
 -- upgradesTo / replaces: bản gỗ nâng thành bản đá (trả phần giá chênh lệch).
+-- walkHeight: độ cao mặt tường (studs) cho cung thủ đứng; mỗi đoạn tường dày và rộng 5 studs.
 -- size: số ô mỗi cạnh; blocks: có chặn đường địch hay không; maxCount: giới hạn toàn bản đồ.
 local BuildingConfig = {}
 
@@ -51,14 +52,14 @@ BuildingConfig.Order = {
 BuildingConfig.Types = {
 	WoodWall = {
 		displayName = "Tường Gỗ", icon = "🚧",
-		description = "Hàng cọc nhọn chặn đường địch. Nâng được thành tường đá.",
-		size = 1, blocks = true, upgradesTo = "StoneWall",
+		description = "Tường cọc dày chặn đường địch, cung thủ đứng lên được. Nâng được thành tường đá.",
+		size = 1, blocks = true, walkHeight = 5, upgradesTo = "StoneWall",
 		levels = { { cost = 8, health = 400 } },
 	},
 	StoneWall = {
 		displayName = "Tường Đá", icon = "🧱",
-		description = "Bền gấp đôi tường gỗ. Đặt đè lên tường gỗ để nâng cấp.",
-		size = 1, blocks = true, replaces = "WoodWall",
+		description = "Bền gấp đôi tường gỗ, cung thủ đứng lên được. Đặt đè lên tường gỗ để nâng cấp.",
+		size = 1, blocks = true, walkHeight = 5.6, replaces = "WoodWall",
 		levels = { { cost = 20, health = 800 } },
 	},
 	WoodGate = {
@@ -100,7 +101,7 @@ BuildingConfig.Types = {
 	House = {
 		displayName = "Nhà Dân", icon = "🏠",
 		description = "Sinh vàng và tăng giới hạn quân số. Tối đa 10 nhà.",
-		size = 2, blocks = true, incomeInterval = 10, maxCount = 10,
+		size = 2, blocks = true, incomeInterval = 15, maxCount = 10,
 		levels = {
 			{ cost = 80, health = 220, income = 6, housing = 1 },
 			{ cost = 100, health = 340, income = 8, housing = 2 },
@@ -238,7 +239,15 @@ local GameConfig = {
 		cooldownPerLevel = 0.05, -- mỗi cấp giảm 5% hồi chiêu
 	},
 
-	SkillOrder = { "Faith", "Blessing" },
+	-- Đội hình khi điều nhiều lính cùng lúc; bộ binh đứng hàng đầu, lính bắn xa ở sau.
+	FormationOrder = { "Square", "Triangle" },
+	Formations = {
+		Square = { displayName = "Vuông", icon = "⬛" },
+		Triangle = { displayName = "Tam giác", icon = "🔺" }, -- mũi nhọn hướng về phía địch
+	},
+
+	SkillOrder = { "Faith", "Blessing" }, -- kỹ năng của chỉ huy
+	HeroSkillOrder = { "HolyAura", "Meteor", "ShieldWall" }, -- kỹ năng của anh hùng, cần anh hùng đó còn sống
 	Skills = {
 		Faith = {
 			displayName = "Đức Tin", icon = "✝️", key = "G",
@@ -252,12 +261,33 @@ local GameConfig = {
 			cooldown = 45, maxLevelCooldown = 20,
 			heal = 0.3, radius = 6,
 		},
+		HolyAura = {
+			displayName = "Thánh Nhân", icon = "🛡️", key = "Z", hero = "Paladin",
+			description = "Quân ta quanh Gonbal (phạm vi 20) bất tử trong 2 giây.",
+			cooldown = 40, radius = 20, duration = 2,
+		},
+		-- targeted: người chơi chọn nơi thi triển. width: bề ngang vùng mưa, splash: bán kính nổ của mỗi viên
+		-- (đều theo đơn vị tầm); count viên rơi rải rác trong duration giây, fall: số giây mỗi viên bay xuống.
+		Meteor = {
+			displayName = "Thiên Thạch", icon = "☄️", key = "M", hero = "Archmage", targeted = true,
+			description = "Mưa thiên thạch rộng 20 rơi xuống nơi chỉ định trong 3 giây.",
+			cooldown = 45, width = 20, duration = 3, count = 16, splash = 4, damage = 70, knockback = 1.5, fall = 0.8,
+		},
+		-- width: bề ngang tấm chắn, offset: khoảng cách trước mặt anh hùng (đều theo đơn vị tầm).
+		ShieldWall = {
+			displayName = "Trường Chắn", icon = "🔰", key = "Y", hero = "Shieldbearer",
+			description = "Dựng trường chắn trước mặt Logard trong 6 giây, cản tên và đòn đánh xa của địch.",
+			cooldown = 30, duration = 6, width = 10, offset = 1.5,
+		},
 	},
 }
 
--- Hồi chiêu theo cấp chỉ huy: giảm 5% mỗi cấp, riêng cấp 10 dùng mức cố định.
+-- Hồi chiêu theo cấp chỉ huy: giảm 5% mỗi cấp, riêng cấp 10 dùng mức cố định. Kỹ năng anh hùng không đổi theo cấp.
 function GameConfig.SkillCooldown(name, level)
 	local skill = GameConfig.Skills[name]
+	if skill.hero then
+		return skill.cooldown
+	end
 	if level >= GameConfig.Commander.maxLevel then
 		return skill.maxLevelCooldown
 	end
@@ -301,6 +331,9 @@ SoundConfig.Effects = {
 	Block = { ids = sfx(9119073323, 9119072899, 9119073615), volume = 0.3, gap = 0.12 },
 	Death = { ids = sfx(9113469292, 9113475819), volume = 0.3, gap = 0.2 },
 
+	Fireball = { ids = sfx(17283613561), volume = 0.3, speed = 1.6, gap = 0.15 },
+	FireballHit = { ids = sfx(9118614058, 9118613208), volume = 0.35, speed = 1.5, gap = 0.15 },
+
 	RamHit = { ids = sfx(9114753855), volume = 0.5, speed = 0.7, gap = 0.2, length = 1 },
 	CatapultFire = { ids = sfx(17283613561), volume = 0.5, gap = 0.2 },
 	StoneHit = { ids = sfx(9118614058, 9118613208), volume = 0.7, speed = 0.85, gap = 0.15 },
@@ -336,6 +369,14 @@ return SoundConfig
 -- blockArrow: tỉ lệ khiên đỡ tên. steadiness: 0 = dễ bị đẩy lùi, 1 = không nhúc nhích.
 -- knockback: quãng đẩy lùi (studs) mỗi đòn cận chiến. aggro: khoảng cách (studs) rời vị trí để đuổi địch.
 -- buildingMultiplier: hệ số sát thương lên công trình.
+-- spell: đòn phép nổ lan (splash: bán kính theo đơn vị tầm, mana: lượng tốn mỗi đòn nếu có).
+-- mana: max và regen (mỗi giây). hero: mỗi người chơi chỉ có một, không tính vào quân số.
+-- regen: máu tự hồi mỗi giây của quân ta; regenPercent: hồi theo tỉ lệ máu tối đa.
+-- body: bán kính thân (studs, mặc định 1,1 x look.scale), hai đơn vị không đi xuyên qua nhau.
+-- climbsWalls: quân ta loại này đứng được trên tường thành.
+-- aura: hào quang cho quân ta đứng gần (radius theo đơn vị tầm); nhiều hào quang cùng loại không cộng dồn.
+--   damage, reduction: tỉ lệ; health: số máu tối đa cộng thẳng; manaRegen, regen: tỉ lệ hồi mana / máu thêm;
+--   classDamage: tỉ lệ sát thương thêm cho riêng một nhóm lính; spellReduction: giảm sát thương phép.
 local UnitConfig = {}
 
 UnitConfig.ELITE_MULTIPLIER = 1.75
@@ -344,58 +385,95 @@ UnitConfig.ELITE_MULTIPLIER = 1.75
 UnitConfig.Order = {
 	"Farmer", "Spearman", "Swordsman", "Archer", "Cavalry",
 	"Militia", "Halberdier", "Knight", "RoyalArcher", "Crusader",
+	"Mage",
 }
+
+-- Anh hùng, bán ở thẻ riêng.
+UnitConfig.HeroOrder = { "Paladin", "Archmage", "Shieldbearer" }
 
 UnitConfig.Types = {
 	Farmer = {
 		displayName = "Nông Dân", icon = "🧑‍🌾", class = "Infantry", cost = 10, bounty = 4,
 		description = "Rẻ nhất, dùng để lấp chỗ trống.",
-		damage = 12, health = 40, range = 2, speed = 8, interval = 1.1, aggro = 22,
+		damage = 12, health = 40, regen = 1, range = 2, speed = 8, interval = 1.1, aggro = 22,
 		knockback = 0.3, steadiness = 0, buildingMultiplier = 1,
 		look = { weapon = "Pitchfork", head = "StrawHat", outfit = "peasant" },
 	},
 	Spearman = {
 		displayName = "Lính Giáo", icon = "🔱", class = "Infantry", cost = 30, bounty = 6,
 		description = "Gây x1,5 sát thương lên kỵ binh.",
-		damage = 25, health = 90, range = 2, speed = 8, interval = 1.2, aggro = 22,
+		damage = 25, health = 90, regen = 1, range = 2, speed = 8, interval = 1.2, aggro = 22,
 		bonusAgainst = { Cavalry = 1.5 },
 		knockback = 0.6, steadiness = 0.3, buildingMultiplier = 1,
 		look = { weapon = "Spear", head = "Kettle", outfit = "soldier" },
 	},
 	Swordsman = {
 		displayName = "Lính Kiếm Khiên", icon = "⚔️", class = "Infantry", cost = 40, bounty = 8,
-		description = "Giữ đội hình, khó bị đẩy lùi. Khiên đỡ 60% mũi tên.",
-		damage = 20, health = 150, range = 2, speed = 7, interval = 1, aggro = 18,
+		description = "Giữ đội hình, khó bị đẩy lùi. Khiên đỡ 60% mũi tên. Hồi 2 máu mỗi giây.",
+		damage = 20, health = 150, regen = 2, range = 2, speed = 7, interval = 1, aggro = 18,
 		blockArrow = 0.6,
 		knockback = 0.8, steadiness = 0.9, buildingMultiplier = 1,
 		look = { weapon = "Sword", head = "Visor", outfit = "knight", shield = true },
 	},
 	Archer = {
 		displayName = "Cung Thủ", icon = "🏹", class = "Archer", cost = 50, bounty = 8,
-		description = "Bắn xa, nhưng yếu khi bị áp sát.",
-		damage = 40, health = 60, range = 16, speed = 8, interval = 1.8, aggro = 42,
-		ranged = true, shootsBuildings = true,
+		description = "Bắn xa, yếu khi bị áp sát. Đứng được trên tường thành.",
+		damage = 40, health = 60, regen = 1, range = 16, speed = 8, interval = 1.8, aggro = 42,
+		ranged = true, shootsBuildings = true, climbsWalls = true,
 		knockback = 0, steadiness = 0, buildingMultiplier = 0.3,
 		look = { weapon = "Bow", head = "Hood", outfit = "ranger" },
 	},
 	Cavalry = {
 		displayName = "Kỵ Binh", icon = "🐎", class = "Cavalry", cost = 80, bounty = 12,
 		description = "Rất nhanh, húc văng đối thủ. Sợ lính giáo.",
-		damage = 30, health = 130, range = 2, speed = 17, interval = 1.2, aggro = 45,
+		damage = 30, health = 130, regen = 1, body = 1.5, range = 2, speed = 17, interval = 1.2, aggro = 45,
 		knockback = 2.4, steadiness = 0.5, buildingMultiplier = 0.8,
 		look = { weapon = "Lance", head = "Visor", outfit = "knight", horse = true },
 	},
+	Mage = {
+		displayName = "Pháp Sư", icon = "🔥", class = "Mage", cost = 90, bounty = 12,
+		description = "Cầu lửa nổ lan, mỗi đòn tốn 20 mana. Hết mana phải chờ hồi.",
+		damage = 35, health = 55, regen = 1, range = 16, speed = 7.5, interval = 2, aggro = 42,
+		ranged = true, spell = { style = "Fire", splash = 3, mana = 20 }, mana = { max = 100, regen = 4 },
+		knockback = 0.5, steadiness = 0, buildingMultiplier = 0.3,
+		look = { weapon = "Staff", head = "ShortHair", outfit = "mage" },
+	},
+	Paladin = {
+		displayName = "Thánh Kỵ Sĩ Gonbal", icon = "🛡️", class = "Hero", cost = 300, hero = true,
+		description = "Hào Quang Thánh Nhân: trong phạm vi 8, quân ta nhận ít hơn 15% sát thương, gây thêm 20% và hồi máu nhanh gấp đôi. Gonbal tự hồi 3% máu mỗi giây.",
+		damage = 150, health = 2000, regenPercent = 0.03, range = 2, speed = 8, interval = 1.1, aggro = 20,
+		aura = { radius = 8, damage = 0.2, reduction = 0.15, regen = 1, color = Color3.fromRGB(255, 214, 110) },
+		knockback = 1.2, steadiness = 0.9, buildingMultiplier = 1,
+		look = { weapon = "Sword", head = "Winged", outfit = "paladin", shield = true, cape = true, flame = true, sun = true, scale = 1.25 },
+	},
+	Archmage = {
+		displayName = "Bát Vòng Pháp Sư", icon = "🔮", class = "Hero", cost = 350, hero = true,
+		description = "Lãnh Địa Mana: trong phạm vi 10, pháp sư hồi mana nhanh gấp đôi và gây thêm 40% sát thương, quân ta nhận ít hơn 30% sát thương phép.",
+		damage = 30, health = 1200, range = 16, speed = 7.5, interval = 2.2, aggro = 42,
+		ranged = true, spell = { style = "Arcane", splash = 3 },
+		aura = { radius = 10, manaRegen = 1, classDamage = { Mage = 0.4 }, spellReduction = 0.3, color = Color3.fromRGB(90, 210, 255) },
+		knockback = 0.8, steadiness = 0.6, buildingMultiplier = 0.3,
+		look = { weapon = "Staff", head = "LongHair", outfit = "archmage", cape = true, hover = true, scale = 1.2 },
+	},
+	Shieldbearer = {
+		displayName = "Khiên Hiệp Sĩ Logard", icon = "🦁", class = "Hero", cost = 400, hero = true,
+		description = "Bức Tường Thép: quân ta trong phạm vi 10 có thêm 100 máu và nhận ít hơn 10% sát thương.",
+		damage = 80, health = 3000, range = 2, speed = 6.5, interval = 1.2, aggro = 16,
+		aura = { radius = 10, health = 100, reduction = 0.1, color = Color3.fromRGB(255, 186, 84) },
+		knockback = 1.2, steadiness = 1, buildingMultiplier = 1,
+		look = { weapon = "Sword", head = "OpenVisor", outfit = "warden", shield = "Tower", cape = true, scale = 1.3 },
+	},
 	Ram = {
 		displayName = "Xe Công Thành", class = "Siege", bounty = 25,
-		damage = 50, health = 400, range = 2.5, speed = 4.5, interval = 2, aggro = 0,
-		ignoreUnits = true, straight = true, siege = true,
+		damage = 50, health = 400, range = 2.5, speed = 4.5, interval = 2, body = 2,
+		ignoreUnits = true, siege = true,
 		knockback = 0, steadiness = 1, buildingMultiplier = 1,
 		look = { ram = true },
 	},
 	ArmoredRam = {
 		displayName = "Xe Công Thành Bọc Thép", class = "Siege", bounty = 50, elite = true,
-		damage = 100, health = 750, range = 2.5, speed = 4, interval = 2, aggro = 0,
-		ignoreUnits = true, straight = true, siege = true,
+		damage = 100, health = 750, range = 2.5, speed = 4, interval = 2, body = 2,
+		ignoreUnits = true, siege = true,
 		knockback = 0, steadiness = 1, buildingMultiplier = 1,
 		look = { ram = true },
 	},
@@ -403,8 +481,8 @@ UnitConfig.Types = {
 	-- slam: bán kính (studs) và thời gian giơ chùy trước khi đập (giây).
 	Giant = {
 		displayName = "Khổng Lồ", icon = "👹", class = "Boss", bounty = 150, boss = true,
-		damage = 32, health = 850, range = 4, speed = 4.5, interval = 3.2, aggro = 16,
-		straight = true, slam = { radius = 9, windup = 0.55 },
+		damage = 32, health = 850, range = 4, speed = 4.5, interval = 3.2, body = 2.3,
+		slam = { radius = 9, windup = 0.55 },
 		knockback = 4, steadiness = 1, buildingMultiplier = 2,
 		look = { weapon = "Club", head = "Horns", outfit = "giant", scale = 3 },
 	},
@@ -458,12 +536,17 @@ WaveConfig.Phases = {
 
 -- Cách áp dụng mức tăng (áp dụng như nhau cho số lính, máu và sát thương):
 --   "Add":      mỗi đêm cộng thêm 1,25 / 1,5 / 1,75 lính trên mốc 10 lính của đêm 1.
---               Đêm 10: 21 lính, đêm 30: 51, đêm 50: 86. Máu và sát thương nhân theo cùng tỉ lệ.
+--               Đêm 10: 21 lính, đêm 30: 51, đêm 50: 86 (chưa tính CROWD). Máu và sát thương nhân theo cùng tỉ lệ.
 --   "Multiply": mỗi đêm nhân 1,25 / 1,5 / 1,75 so với đêm trước.
 --               Đêm 10: 75 lính, đêm 30: khoảng 250 nghìn, đêm 50: khoảng 18 tỉ.
 --               Số lính bị chặn ở MAX_SOLDIERS để server chạy được, và không thể thắng hết 50 đêm.
 WaveConfig.GROWTH = "Add"
 WaveConfig.MAX_SOLDIERS = 250
+
+-- Độ khó tăng thêm theo đêm, từ 0 ở đêm 1 tới mức ghi ở đây vào đêm cuối, nhân lên trên mức tăng ở trên:
+-- CROWD cho số lính, STRENGTH cho máu và sát thương.
+WaveConfig.CROWD = 0.2
+WaveConfig.STRENGTH = 0.2
 
 local function rateFor(night)
 	for _, phase in ipairs(WaveConfig.Phases) do
@@ -487,8 +570,17 @@ function WaveConfig.Multiplier(night)
 	return value
 end
 
+local function ramp(night, final)
+	return 1 + final * (night - 1) / (WaveConfig.TOTAL_NIGHTS - 1)
+end
+
+-- Hệ số máu và sát thương của địch so với đêm 1.
+function WaveConfig.Strength(night)
+	return WaveConfig.Multiplier(night) * ramp(night, WaveConfig.STRENGTH)
+end
+
 function WaveConfig.SoldierCount(night)
-	local count = math.floor(WaveConfig.FIRST_NIGHT_SOLDIERS * WaveConfig.Multiplier(night) + 0.5)
+	local count = math.floor(WaveConfig.FIRST_NIGHT_SOLDIERS * WaveConfig.Multiplier(night) * ramp(night, WaveConfig.CROWD) + 0.5)
 	return math.min(count, WaveConfig.MAX_SOLDIERS)
 end
 
@@ -513,6 +605,8 @@ function WaveConfig.HasBoss(night)
 	return night % WaveConfig.BOSS_EVERY == 0
 end
 
+WaveConfig.MAGE_NIGHT = 12 -- pháp sư địch xuất hiện từ đêm này
+
 -- Tỉ lệ từng loại lính theo đêm.
 local function weightsFor(night)
 	local weights = {
@@ -527,6 +621,9 @@ local function weightsFor(night)
 	end
 	if night >= 6 then
 		table.insert(weights, { unit = "Cavalry", elite = "Crusader", weight = 1.3 })
+	end
+	if night >= WaveConfig.MAGE_NIGHT then
+		table.insert(weights, { unit = "Mage", elite = "Mage", weight = 0.8 }) -- pháp sư không có bản cao cấp
 	end
 	return weights
 end
@@ -576,6 +673,29 @@ function WaveConfig.Compose(night)
 	return list, siege
 end
 
+-- Mỗi đêm địch tấn công thành nhiều đợt, đợt sau bắt đầu sau đợt trước WAVE_INTERVAL giây.
+WaveConfig.WAVES_PER_NIGHT = 3
+WaveConfig.WAVE_INTERVAL = 30
+
+-- Chia quân của một đêm thành các đợt đều nhau: { { soldiers, siege }, ... }.
+-- Xe công thành dồn về các đợt cuối trước, trùm luôn ở đợt cuối.
+function WaveConfig.Waves(night)
+	local soldiers, siege = WaveConfig.Compose(night)
+	local total = WaveConfig.WAVES_PER_NIGHT
+	local waves = {}
+	for index = 1, total do
+		waves[index] = { soldiers = {}, siege = {} }
+	end
+	for index, unit in ipairs(soldiers) do
+		table.insert(waves[math.ceil(index * total / #soldiers)].soldiers, unit)
+	end
+	for index, unit in ipairs(siege) do
+		local wave = unit == "Giant" and total or total - (index - 1) % total
+		table.insert(waves[wave].siege, unit)
+	end
+	return waves
+end
+
 -- Vàng thưởng khi sống sót qua đêm; ngừng tăng từ đêm REWARD_CAP_NIGHT.
 WaveConfig.REWARD_CAP_NIGHT = 10
 
@@ -611,9 +731,11 @@ local Signal = require(script.Parent.Signal)
 local ClientBus = {
 	BuildRequested = Signal.new(), -- (typeName) chọn/hủy công trình để đặt
 	UnitRequested = Signal.new(), -- (typeName) chọn/hủy lính để mua
-	OrderRequested = Signal.new(), -- ("Commander" | "Rally" | "Unit" | "Face") chọn điểm đến hoặc hướng nhìn cho quân
+	OrderRequested = Signal.new(), -- ("Commander" | "Rally" | "Unit" | "Face" | tên kỹ năng cần chỉ điểm) chọn điểm đến, hướng nhìn hoặc nơi thi triển
 	ModeChanged = Signal.new(), -- (mode, name): "None" | "Build" | "Recruit" | "Order"
 	SelectionChanged = Signal.new(), -- (công trình | nil, {lính}) những gì đang được chọn
+	Formation = "Square", -- đội hình đang chọn, xem GameConfig.Formations
+	FormationRequested = Signal.new(), -- (formation) xếp lại nhóm lính đang chọn
 	Notify = Signal.new(), -- (text, isError)
 	Shake = Signal.new(), -- (độ mạnh, vị trí) rung camera
 }
@@ -875,39 +997,43 @@ return UI
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX30"><Properties>
-<string name="Name">FaceUnits</string>
+<string name="Name">FormUnits</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX31"><Properties>
-<string name="Name">DismissUnits</string>
+<string name="Name">FaceUnits</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX32"><Properties>
-<string name="Name">UpgradeCastle</string>
+<string name="Name">DismissUnits</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX33"><Properties>
-<string name="Name">UpgradeCommander</string>
+<string name="Name">UpgradeCastle</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX34"><Properties>
-<string name="Name">UseSkill</string>
+<string name="Name">UpgradeCommander</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX35"><Properties>
-<string name="Name">Effect</string>
+<string name="Name">UseSkill</string>
 </Properties>
 </Item>
 <Item class="RemoteEvent" referent="RBX36"><Properties>
+<string name="Name">Effect</string>
+</Properties>
+</Item>
+<Item class="RemoteEvent" referent="RBX37"><Properties>
 <string name="Name">Notify</string>
 </Properties>
 </Item>
 </Item>
 </Item>
-<Item class="ServerScriptService" referent="RBX37"><Properties>
+<Item class="ServerScriptService" referent="RBX38"><Properties>
 <string name="Name">ServerScriptService</string>
 </Properties>
-<Item class="ModuleScript" referent="RBX38"><Properties>
+<Item class="ModuleScript" referent="RBX39"><Properties>
 <string name="Name">ArmyServer</string>
 <ProtectedString name="Source"><![CDATA[-- Mua từng người lính, điều quân và cho giải ngũ. Client chỉ gửi yêu cầu, mọi kiểm tra nằm ở đây.
 local Players = game:GetService("Players")
@@ -921,11 +1047,11 @@ local CastleServer = require(script.Parent.CastleServer)
 local CombatAI = require(script.Parent.CombatAI)
 local EconomyManager = require(script.Parent.EconomyManager)
 local Effects = require(script.Parent.Effects)
+local Navigation = require(script.Parent.Navigation)
 
 local ArmyServer = {}
 
-local ROW = 8 -- số lính mỗi hàng khi tập hợp
-local SPACING = 3
+local SPACING = 3 -- khoảng cách giữa hai lính trong đội hình
 local MAX_GROUP = 200 -- số lính tối đa trong một lệnh
 
 local function isFinite(value)
@@ -940,10 +1066,14 @@ local function isFree(x, z)
 		and not BuildingServer.GetBlocker(cx, cz, "Enemy") -- cũng không đứng giữa cổng
 end
 
--- Trả về điểm đứng hợp lệ, hoặc nil kèm lý do.
-local function validPoint(point)
+-- Trả về điểm đứng hợp lệ, hoặc nil kèm lý do. canClimb: được chọn cả mặt tường (khi đó trả về tâm đoạn tường).
+local function validPoint(point, canClimb)
 	if typeof(point) ~= "Vector3" or not isFinite(point.X) or not isFinite(point.Z) then
 		return nil, "Vị trí không hợp lệ"
+	end
+	local cx, cz = GridUtil.ToCell(point.X, point.Z)
+	if canClimb and BuildingServer.GetWallTop(cx, cz) then
+		return GridUtil.CenterOf(cx, cz, 1)
 	end
 	if not isFree(point.X, point.Z) then
 		return nil, "Không thể đóng quân ở đây"
@@ -980,6 +1110,36 @@ local function nearestFree(x, z, taken)
 	return nil
 end
 
+-- Tối đa `count` đoạn tường còn trống gần `start` nhất, dò dọc theo tường (băng qua tháp và cổng).
+-- Mỗi đoạn một cung thủ; `moving` là các lính sắp rời chỗ cũ nên không tính là đang giữ chỗ.
+local function wallSpots(start, count, moving)
+	local held = {}
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		if unit.home and unit.config.climbsWalls and not table.find(moving, unit) then
+			held[GridUtil.Key(GridUtil.ToCell(unit.home.X, unit.home.Z))] = true
+		end
+	end
+	local cx, cz = GridUtil.ToCell(start.X, start.Z)
+	local queue, head, spots = { { x = cx, z = cz } }, 1, {}
+	local seen = { [GridUtil.Key(cx, cz)] = true }
+	while queue[head] and #spots < count do
+		local cell = queue[head]
+		head = head + 1
+		if BuildingServer.GetWallTop(cell.x, cell.z) and not held[GridUtil.Key(cell.x, cell.z)] then
+			table.insert(spots, GridUtil.CenterOf(cell.x, cell.z, 1))
+		end
+		for _, step in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+			local x, z = cell.x + step[1], cell.z + step[2]
+			local building = BuildingServer.GetAt(x, z)
+			if building and building.config.size == 1 and not seen[GridUtil.Key(x, z)] then
+				seen[GridUtil.Key(x, z)] = true
+				table.insert(queue, { x = x, z = z })
+			end
+		end
+	end
+	return spots
+end
+
 -- Hướng nhìn do client gửi, đã chuẩn hóa; nil nếu không hợp lệ.
 local function validFacing(facing)
 	if typeof(facing) ~= "Vector3" or not isFinite(facing.X) or not isFinite(facing.Z) then
@@ -1002,9 +1162,23 @@ local function ownedSoldiers(player)
 	return list
 end
 
+-- Quân số tính vào giới hạn: không kể anh hùng.
+local function countSoldiers(player)
+	local count = 0
+	for _, unit in ipairs(ownedSoldiers(player)) do
+		if not unit.config.hero then
+			count = count + 1
+		end
+	end
+	return count
+end
+
 function ArmyServer.PublishCounts()
 	for _, player in ipairs(Players:GetPlayers()) do
-		player:SetAttribute("ArmyCount", #ownedSoldiers(player))
+		player:SetAttribute("ArmyCount", countSoldiers(player))
+		for _, name in ipairs(UnitConfig.HeroOrder) do
+			player:SetAttribute("Has" .. name, CombatAI.FindOwned(player, name) ~= nil)
+		end
 	end
 end
 
@@ -1045,12 +1219,22 @@ function ArmyServer.Buy(player, typeName, point, facing)
 	if config.elite and CastleServer.Level < GameConfig.ELITE_CASTLE_LEVEL then
 		return false, "Cần Lâu Đài cấp " .. GameConfig.ELITE_CASTLE_LEVEL .. " để mua lính cao cấp"
 	end
-	local position, reason = validPoint(point)
+	local position, reason = validPoint(point, config.climbsWalls)
 	if not position then
 		return false, reason
 	end
+	if BuildingServer.GetWallTop(GridUtil.ToCell(position.X, position.Z)) then
+		position = wallSpots(position, 1, {})[1]
+		if not position then
+			return false, "Tường đã kín chỗ"
+		end
+	end
 	local cap = ArmyServer.Cap()
-	if #ownedSoldiers(player) >= cap then
+	if config.hero then
+		if CombatAI.FindOwned(player, typeName) then
+			return false, config.displayName .. " đã có mặt trên chiến trường"
+		end
+	elseif countSoldiers(player) >= cap then
 		return false, "Đã đủ " .. cap .. " lính, hãy xây Nhà Dân hoặc nâng cấp Lâu Đài"
 	end
 	if not EconomyManager.TrySpend(player, config.cost) then
@@ -1064,8 +1248,35 @@ function ArmyServer.Buy(player, typeName, point, facing)
 	return true, unit
 end
 
+-- Số lính từng hàng, từ hàng đầu về sau. Vuông: các hàng bằng nhau; tam giác: 1, 2, 3...
+local function formationRows(count, formation)
+	local rows = {}
+	local side = math.ceil(math.sqrt(count))
+	while count > 0 do
+		local size = math.min(count, formation == "Triangle" and #rows + 1 or side)
+		table.insert(rows, size)
+		count = count - size
+	end
+	return rows
+end
+
+-- Giao các vị trí trong `spots` cho `units`: mỗi vị trí lấy lính còn rảnh gần nhất để ít cắt đường nhau.
+local function assign(units, spots, facing)
+	local free = table.clone(units)
+	for _, spot in ipairs(spots) do
+		local best, bestDistance = nil, math.huge
+		for index, unit in ipairs(free) do
+			local distance = (unit.position - spot).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = index, distance
+			end
+		end
+		CombatAI.SetHome(table.remove(free, best), spot, facing)
+	end
+end
+
 -- Xếp đội hình nhìn về `facing`: bộ binh hàng trước, cung thủ hàng sau. `center` là giữa hàng đầu.
-local function formUp(units, center, facing)
+local function formUp(units, center, facing, formation)
 	table.sort(units, function(a, b)
 		local ar, br = a.config.ranged and 1 or 0, b.config.ranged and 1 or 0
 		if ar ~= br then
@@ -1076,31 +1287,81 @@ local function formUp(units, center, facing)
 		end
 		return a.id < b.id
 	end)
-	local taken = {}
-	for index, unit in ipairs(units) do
-		local row = math.floor((index - 1) / ROW)
-		local inRow = math.min(ROW, #units - row * ROW)
-		local side = ((index - 1) % ROW - (inRow - 1) / 2) * SPACING
-		local back = -row * SPACING
-		local home = nearestFree(center.X + facing.X * back - facing.Z * side, center.Z + facing.Z * back + facing.X * side, taken)
-		home = home or center
-		table.insert(taken, home)
-		CombatAI.SetHome(unit, home, facing)
+	local taken, first = {}, 1
+	for row, size in ipairs(formationRows(#units, formation)) do
+		local back = -(row - 1) * SPACING
+		local spots, members = {}, {}
+		for slot = 1, size do
+			local side = (slot - 1 - (size - 1) / 2) * SPACING
+			local spot = nearestFree(center.X + facing.X * back - facing.Z * side, center.Z + facing.Z * back + facing.X * side, taken)
+			spot = spot or center
+			table.insert(taken, spot)
+			table.insert(spots, spot)
+			table.insert(members, units[first + slot - 1])
+		end
+		assign(members, spots, facing)
+		first = first + size
 	end
 end
 
+-- Đưa quân tới `point`. Nếu đó là mặt tường: cung thủ dàn dọc tường, lính còn lại xếp đội hình dưới chân tường.
+local function sendTo(units, point, facing, formation)
+	local canClimb = false
+	for _, unit in ipairs(units) do
+		canClimb = canClimb or unit.config.climbsWalls == true
+	end
+	local position, reason = validPoint(point, canClimb)
+	if not position then
+		return false, reason
+	end
+	facing = validFacing(facing) or GridUtil.CampFacing(position)
+	local center = position
+	if BuildingServer.GetWallTop(GridUtil.ToCell(position.X, position.Z)) then
+		local climbers, others = {}, {}
+		for _, unit in ipairs(units) do
+			table.insert(unit.config.climbsWalls and climbers or others, unit)
+		end
+		local spots = wallSpots(position, #climbers, units)
+		while #climbers > #spots do -- tường không đủ chỗ
+			table.insert(others, table.remove(climbers))
+		end
+		assign(climbers, spots, facing)
+		local down = Navigation.WallRoute(position)
+		center = down and down[#down] or position
+		units = others
+	end
+	formUp(units, center, facing, formation)
+	Effects.Play("Order", { position = position })
+	return true
+end
+
 -- Điều một hoặc nhiều lính tới `point`, đứng nhìn về `facing` (mặc định: trại địch đối diện).
-function ArmyServer.Move(player, models, point, facing)
+function ArmyServer.Move(player, models, point, facing, formation)
 	local units = ownUnits(player, models)
 	if #units == 0 then
 		return false, "Chưa chọn lính nào của bạn"
 	end
-	local position, reason = validPoint(point)
-	if not position then
-		return false, reason
+	return sendTo(units, point, facing, formation)
+end
+
+-- Xếp lại nhóm lính ngay quanh chỗ đang đóng quân. Cung thủ trên tường giữ nguyên vị trí.
+function ArmyServer.Form(player, models, formation)
+	local units, sum = {}, Vector3.new(0, 0, 0)
+	for _, unit in ipairs(ownUnits(player, models)) do
+		local cx, cz = GridUtil.ToCell(unit.home.X, unit.home.Z)
+		if not (unit.config.climbsWalls and BuildingServer.GetWallTop(cx, cz)) then
+			table.insert(units, unit)
+			sum = sum + unit.home
+		end
 	end
-	formUp(units, position, validFacing(facing) or GridUtil.CampFacing(position))
-	Effects.Play("Order", { position = position })
+	if #units == 0 then
+		return false, "Không có lính nào dưới đất để xếp đội hình"
+	end
+	local center, facing = sum * (1 / #units), units[1].homeFacing
+	local depth = (#formationRows(#units, formation) - 1) * SPACING
+	center = center + facing * (depth / 2) -- giữ tâm đội hình tại chỗ, formUp cần giữa hàng đầu
+	formUp(units, center, facing, formation)
+	Effects.Play("Order", { position = center })
 	return true
 end
 
@@ -1118,18 +1379,12 @@ function ArmyServer.Face(player, models, facing)
 end
 
 -- Tập hợp toàn quân quanh một điểm.
-function ArmyServer.Rally(player, point, facing)
-	local center, reason = validPoint(point)
-	if not center then
-		return false, reason
-	end
+function ArmyServer.Rally(player, point, facing, formation)
 	local soldiers = ownedSoldiers(player)
 	if #soldiers == 0 then
 		return false, "Bạn chưa có lính nào"
 	end
-	formUp(soldiers, center, validFacing(facing) or GridUtil.CampFacing(center))
-	Effects.Play("Order", { position = center })
-	return true
+	return sendTo(soldiers, point, facing, formation)
 end
 
 function ArmyServer.Dismiss(player, models)
@@ -1161,7 +1416,7 @@ return ArmyServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX39"><Properties>
+<Item class="ModuleScript" referent="RBX40"><Properties>
 <string name="Name">AssetFactory</string>
 <ProtectedString name="Source"><![CDATA[-- Sinh prefab (Model) cho công trình và lính vào ReplicatedStorage.Assets.
 -- Nếu trong Assets.Buildings / Assets.Units đã có Model trùng tên (do bạn tự làm) thì giữ nguyên.
@@ -1281,10 +1536,12 @@ local function flag(model, x, y, z, color)
 	Shapes.Wedge(model, "FlagTail", Vector3.new(0.1, 0.55, 0.7), CFrame.new(x, y + 3.02, z + 1.9) * CFrame.Angles(0, math.pi, 0), color, M.Fabric)
 end
 
--- Tường dài 1 ô gồm 4 nhánh từ tâm ra mép ô. BuildingServer chỉ giữ lại nhánh nối với ô bên cạnh.
--- buildArm(nhánh, at): at(x, y, d) là điểm cách tâm `d` studs dọc theo nhánh.
-local function wallArms(model, buildArm)
-	for index, name in ipairs({ "ArmN", "ArmW", "ArmS", "ArmE" }) do
+-- Chi tiết lặp lại ở 4 phía: "Arm" là nhánh nối từ tâm ra mép ô, "Rail" là mặt ngoài và lan can tường.
+-- BuildingServer giữ hay ẩn từng phía theo ô bên cạnh.
+-- buildArm(nhánh, at): at(x, y, d) là điểm cách tâm `d` studs về phía đó.
+local function fourSides(model, prefix, buildArm)
+	for index, side in ipairs({ "N", "W", "S", "E" }) do
+		local name = prefix .. side
 		local arm = Instance.new("Model")
 		arm.Name = name
 		local turn = CFrame.Angles(0, (index - 1) * math.pi / 2, 0)
@@ -1312,22 +1569,43 @@ local function palisadeArm(height)
 	end
 end
 
+-- Tường dày 5 x 5 studs, lấn sang mỗi ô bên cạnh nửa stud nên các đoạn liền nhau không hở.
+local WALL_SIDE = 5
+
+-- Tường gỗ: ruột đất nện, sàn ván trên mặt, cọc nhọn vây quanh phía hở.
 function builders.WoodWall(model)
-	wallArms(model, palisadeArm(6))
+	local top = BuildingConfig.Types.WoodWall.walkHeight
+	Shapes.Box(model, "Core", Vector3.new(WALL_SIDE - 0.5, top - 0.3, WALL_SIDE - 0.5), CFrame.new(0, (top - 0.3) / 2, 0), DARK_WOOD, M.Wood)
+	Shapes.Box(model, "Deck", Vector3.new(WALL_SIDE, 0.3, WALL_SIDE), CFrame.new(0, top - 0.15, 0), LIGHT_WOOD, M.WoodPlanks)
+	fourSides(model, "Rail", function(rail, at)
+		for index = 1, 4 do
+			local x = (index - 2.5) * 1.25
+			local inner = index == 2 or index == 3
+			local height = top + (inner and 1.3 or 1)
+			Shapes.Cylinder(rail, "Log", 1.2, height, at(x, height / 2, WALL_SIDE / 2 - 0.6), inner and WOOD or WOOD:Lerp(DARK_WOOD, 0.35), M.Wood)
+			Shapes.Cylinder(rail, "LogTip", 0.7, 0.5, at(x, height + 0.25, WALL_SIDE / 2 - 0.6), LIGHT_WOOD, M.Wood)
+		end
+		for _, y in ipairs({ top * 0.3, top * 0.8 }) do
+			Shapes.Box(rail, "Plank", Vector3.new(4, 0.6, 0.2), at(0, y, WALL_SIDE / 2), DARK_WOOD, M.Wood)
+			Shapes.Cylinder(rail, "Bolt", 0.24, 0.3, at(0, y, WALL_SIDE / 2 + 0.05) * CFrame.Angles(math.rad(90), 0, 0), IRON, M.Metal)
+		end
+	end)
 end
 
--- Tường gạch đá thấp có lỗ châu mai hai bên.
+-- Tường đá: khối đặc 5 x 5, phía hở ốp gạch và có lỗ châu mai.
 function builders.StoneWall(model)
-	Shapes.Box(model, "Core", Vector3.new(2.6, 5.4, 2.6), CFrame.new(0, 2.7, 0), STONE, M.Concrete)
-	wallArms(model, function(arm, at)
-		Shapes.Box(arm, "Body", Vector3.new(2.6, 5.4, 2), at(0, 2.7, 1), STONE, M.Concrete)
-		Shapes.Box(arm, "Plinth", Vector3.new(3, 0.8, 2), at(0, 0.4, 1), DARK_STONE, M.Concrete)
-		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.2), at(0, 1.6, 0.8), LIGHT_STONE, M.Concrete)
-		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 0.9), at(0, 2.8, 1.5), DARK_STONE, M.Concrete)
-		Shapes.Box(arm, "Brick", Vector3.new(2.76, 1, 1.1), at(0, 4, 0.7), LIGHT_STONE, M.Concrete)
-		Shapes.Box(arm, "Ledge", Vector3.new(3, 0.4, 2), at(0, 5.3, 1), LIGHT_STONE, M.Concrete)
-		for _, x in ipairs({ -1.05, 1.05 }) do
-			Shapes.Box(arm, "Merlon", Vector3.new(0.9, 1.2, 1.2), at(x, 6.1, 1), x < 0 and STONE or LIGHT_STONE, M.Concrete)
+	local top = BuildingConfig.Types.StoneWall.walkHeight
+	Shapes.Box(model, "Core", Vector3.new(WALL_SIDE, top, WALL_SIDE), CFrame.new(0, top / 2, 0), STONE, M.Concrete)
+	fourSides(model, "Rail", function(rail, at)
+		local face = WALL_SIDE / 2
+		Shapes.Box(rail, "Plinth", Vector3.new(4, 0.8, 0.4), at(0, 0.4, face), DARK_STONE, M.Concrete)
+		Shapes.Box(rail, "Brick", Vector3.new(1.4, 1, 0.16), at(-0.9, 1.7, face), LIGHT_STONE, M.Concrete)
+		Shapes.Box(rail, "Brick", Vector3.new(1.1, 1, 0.16), at(0.8, 2.9, face), DARK_STONE, M.Concrete)
+		Shapes.Box(rail, "Brick", Vector3.new(1.3, 1, 0.16), at(-0.5, 4.1, face), LIGHT_STONE, M.Concrete)
+		Shapes.Box(rail, "Ledge", Vector3.new(4, 0.4, 0.3), at(0, top - 0.3, face), LIGHT_STONE, M.Concrete)
+		Shapes.Box(rail, "Parapet", Vector3.new(WALL_SIDE, 0.6, 0.6), at(0, top + 0.3, face - 0.3), STONE, M.Concrete)
+		for _, x in ipairs({ -1, 1 }) do
+			Shapes.Box(rail, "Merlon", Vector3.new(1, 1, 0.6), at(x, top + 1.1, face - 0.3), x < 0 and STONE or LIGHT_STONE, M.Concrete)
 		end
 	end)
 end
@@ -1415,7 +1693,7 @@ function builders.WoodTower(model)
 		banner(model, CFrame.Angles(0, side, 0) * CFrame.new(0, 9.1, -2.15), 1.4, 2.1)
 	end
 	towerArcher(model, 9.1)
-	wallArms(model, palisadeArm(5.2))
+	fourSides(model, "Arm", palisadeArm(5.2))
 end
 
 -- Phần thân tháp đá vuông: gạch góc so le, khe bắn tên, gờ và lỗ châu mai trên đỉnh.
@@ -1589,6 +1867,22 @@ local PALETTES = {
 		shirt = Color3.fromRGB(150, 120, 96), vest = Color3.fromRGB(70, 48, 40),
 	},
 }
+-- Màu riêng của pháp sư và anh hùng, đè lên bảng màu của đội.
+local UNIT_PALETTES = {
+	Paladin = {
+		cloth = Color3.fromRGB(244, 236, 214), metal = Color3.fromRGB(206, 210, 216), trim = Color3.fromRGB(240, 190, 70),
+		cape = Color3.fromRGB(238, 228, 200), shield = Color3.fromRGB(206, 210, 216),
+	},
+	Archmage = {
+		cloth = Color3.fromRGB(34, 42, 96), metal = Color3.fromRGB(176, 144, 84), trim = Color3.fromRGB(226, 182, 96),
+		cape = Color3.fromRGB(28, 30, 78), hair = Color3.fromRGB(214, 216, 224), glow = Color3.fromRGB(90, 220, 255),
+	},
+	Shieldbearer = {
+		cloth = Color3.fromRGB(122, 28, 38), metal = Color3.fromRGB(150, 156, 166), trim = Color3.fromRGB(220, 170, 72),
+		cape = Color3.fromRGB(122, 28, 38), hair = Color3.fromRGB(92, 52, 32), glow = Color3.fromRGB(255, 196, 96),
+	},
+	Mage = { hair = Color3.fromRGB(92, 58, 36), glow = Color3.fromRGB(255, 140, 40) },
+}
 local DARK = Color3.fromRGB(30, 28, 32)
 local GIANT_SKIN = Color3.fromRGB(150, 168, 118)
 
@@ -1643,6 +1937,24 @@ end
 
 local FORWARD = CFrame.Angles(math.rad(90), 0, 0) -- đặt trụ đứng nằm dọc theo hướng nhìn
 
+-- Vòng tròn dựng đứng ghép từ nhiều đoạn thẳng, tâm tại cframe, quay mặt về trước.
+local function hoop(k, parent, name, cframe, radius, count, thickness, color)
+	local length = 2 * math.pi * radius / count * 1.05
+	for index = 1, count do
+		local turn = CFrame.Angles(0, 0, index * math.pi * 2 / count)
+		attach(parent, k.box(name, length, thickness, thickness, cframe * turn * CFrame.new(0, radius * k.scale, 0), color, M.Neon)).CastShadow = false
+	end
+end
+
+-- Mặt trời: đĩa tròn và tám tia.
+local function sunEmblem(k, parent, cframe, size, color)
+	attach(parent, k.cyl("Sun", size, 0.12, cframe * FORWARD, color, M.Metal))
+	for index = 0, 7 do
+		local turn = CFrame.Angles(0, 0, index * math.pi / 4)
+		attach(parent, k.box("SunRay", size * 0.16, size * 0.45, 0.08, cframe * turn * CFrame.new(0, size * 0.72 * k.scale, 0), color, M.Metal))
+	end
+end
+
 local heads = {}
 
 -- Nông dân: mũ rơm rộng vành.
@@ -1690,6 +2002,53 @@ function heads.Crown(k, head, p)
 	for index = 0, 4 do
 		local turn = CFrame.Angles(0, index * math.pi * 2 / 5, 0)
 		attach(head, k.ball("CrownJewel", 0.3, k.at(0, 5.28, 0) * turn * CFrame.new(0, 0, -0.75), p.trim, M.Metal))
+	end
+end
+
+-- Thánh kỵ sĩ: mũ kín mặt viền vàng, chùm lông trắng và vầng hào quang sau đầu.
+function heads.Winged(k, head, p)
+	heads.Visor(k, head, { metal = p.metal, trim = p.cloth, cloth = p.cloth }, true)
+	attach(head, k.box("HelmetRidge", 0.16, 0.9, 0.16, k.at(0, 5.1, -0.66), p.trim, M.Metal))
+	attach(head, k.egg("PlumeTail", 0.34, 0.6, 1.5, k.at(0, 5.2, 1.2) * CFrame.Angles(math.rad(35), 0, 0), p.cloth, M.Fabric))
+	local center = k.at(0, 4.9, 1)
+	hoop(k, head, "Halo", center, 1.35, 16, 0.1, p.trim)
+	for index = 0, 3 do
+		attach(head, k.box("HaloStar", 0.16, 0.7, 0.1, center * CFrame.Angles(0, 0, index * math.pi / 2) * CFrame.new(0, 1.5 * k.scale, 0), p.trim, M.Neon))
+	end
+end
+
+-- Khiên hiệp sĩ: mũ sắt lật mặt nạ lên trán, lộ mặt và bộ râu nâu.
+function heads.OpenVisor(k, head, p)
+	attach(head, k.egg("Helmet", 1.52, 1, 1.5, k.at(0, 5.12, 0.12), p.metal, M.Metal))
+	attach(head, k.box("HelmetBack", 1.36, 0.95, 0.5, k.at(0, 4.4, 0.5), p.metal, M.Metal))
+	attach(head, k.box("HelmetRidge", 0.14, 0.3, 1.2, k.at(0, 5.5, 0.1), p.metal, M.Metal))
+	local visor = k.at(0, 5.14, -0.66) * CFrame.Angles(math.rad(28), 0, 0)
+	attach(head, k.box("VisorPlate", 1.4, 0.55, 0.3, visor, p.metal, M.Metal))
+	for x = -2, 2 do
+		attach(head, k.box("VisorSlit", 0.1, 0.34, 0.06, visor * CFrame.new(x * 0.22 * k.scale, 0, -0.15 * k.scale), DARK))
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		attach(head, k.box("CheekGuard", 0.2, 0.85, 0.7, k.at(side * 0.68, 4.35, 0), p.metal, M.Metal))
+		attach(head, k.ball("Rivet", 0.24, k.at(side * 0.78, 4.9, -0.2), p.trim, M.Metal))
+	end
+	attach(head, k.egg("Beard", 0.95, 0.55, 0.45, k.at(0, 4.02, -0.42), p.hair))
+end
+
+function heads.ShortHair(k, head, p)
+	attach(head, k.egg("Hair", 1.42, 0.95, 1.36, k.at(0, 4.85, 0.14), p.hair))
+	for x = -1, 1 do
+		attach(head, k.egg("Fringe", 0.5, 0.4, 0.5, k.at(x * 0.36, 5.08, -0.42) * CFrame.Angles(0, 0, x * 0.4), p.hair))
+	end
+end
+
+-- Đại pháp sư: tóc dài bạc, râu, mắt sáng xanh.
+function heads.LongHair(k, head, p)
+	attach(head, k.egg("Hair", 1.46, 1.05, 1.4, k.at(0, 4.8, 0.16), p.hair))
+	attach(head, k.egg("HairBack", 1.4, 2, 0.7, k.at(0, 4.1, 0.55), p.hair))
+	attach(head, k.egg("Beard", 0.6, 0.75, 0.34, k.at(0, 3.95, -0.52), p.hair))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(head, k.egg("HairSide", 0.36, 1.5, 0.6, k.at(side * 0.66, 4.15, -0.05), p.hair))
+		attach(head, k.ball("Eye", 0.15, k.at(side * 0.2, 4.55, -0.6), p.glow, M.Neon))
 	end
 end
 
@@ -1748,6 +2107,80 @@ function outfits.ranger(k, torso, p, elite)
 	return { color = p.leather, sleeve = p.leather, leg = p.vest, boot = DARK_WOOD, shoulder = elite and p.trim }
 end
 
+-- Thánh kỵ sĩ: giáp bạc viền vàng, áo choàng trắng có mặt trời, cánh trên vai.
+function outfits.paladin(k, torso, p)
+	local dress = outfits.knight(k, torso, p, true)
+	attach(torso, k.box("Tabard", 1.1, 1.5, 1.2, k.at(0, 3.1, 0), p.cloth, M.Fabric))
+	attach(torso, k.box("TabardSkirt", 0.8, 1.4, 1.2, k.at(0, 1.55, 0), p.cloth, M.Fabric))
+	sunEmblem(k, torso, k.at(0, 3.2, -0.65), 0.5, p.trim)
+	for _, side in ipairs({ -1, 1 }) do
+		for index = 0, 2 do -- ba lông vũ xòe dần
+			attach(torso, k.egg("WingFeather", 0.16, 1.5 - index * 0.25, 0.45,
+				k.at(side * (1.25 + index * 0.28), 4.5 - index * 0.16, 0.2) * CFrame.Angles(0, 0, -side * (0.35 + index * 0.3)), p.cloth, M.Fabric))
+		end
+	end
+	return dress
+end
+
+-- Khiên hiệp sĩ: giáp thép nặng, giáp vai xếp lớp, váy lưới sắt và đai da.
+function outfits.warden(k, torso, p)
+	local mail = p.metal:Lerp(DARK, 0.55)
+	attach(torso, k.box("Breastplate", 1.8, 1.45, 1.14, k.at(0, 3.14, 0), p.metal, M.Metal))
+	attach(torso, k.box("Ridge", 0.14, 1.3, 0.1, k.at(0, 3.14, -0.6), p.metal, M.Metal))
+	attach(torso, k.box("Mail", 1.78, 0.95, 1.12, k.at(0, 1.75, 0), mail, M.DiamondPlate))
+	attach(torso, k.box("Belt", 1.86, 0.22, 1.2, k.at(0, 2.42, 0), p.leather))
+	attach(torso, k.box("Belt", 1.86, 0.2, 1.2, k.at(0, 2.16, 0) * CFrame.Angles(0, 0, 0.12), p.leather))
+	attach(torso, k.box("Buckle", 0.34, 0.3, 0.1, k.at(0, 2.42, -0.62), p.trim, M.Metal))
+	attach(torso, k.egg("Collar", 1.7, 0.6, 1.4, k.at(0, 3.88, 0.12), p.cloth, M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Tasset", 0.72, 0.75, 1.2, k.at(side * 0.52, 1.88, 0) * CFrame.Angles(0, 0, side * 0.1), p.metal, M.Metal))
+		for index = 0, 2 do
+			attach(torso, k.egg("Pauldron", 1.1 - index * 0.06, 0.55, 1.25 - index * 0.08, k.at(side * (1.2 + index * 0.06), 4 - index * 0.26, 0), p.metal, M.Metal))
+		end
+	end
+	return { color = p.metal, sleeve = mail, leg = p.metal, boot = p.metal, metalLegs = true, shoulder = p.metal, gloves = p.metal }
+end
+
+-- Pháp sư: áo xanh viền đỏ, dây đai da chéo ngực, giáp vai da, lửa trên tay trái.
+function outfits.mage(k, torso, p, elite)
+	attach(torso, k.box("Strap", 0.26, 2.2, 1.04, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, 0.68), p.leather))
+	attach(torso, k.box("Strap", 0.26, 2.2, 1.02, k.at(0, 2.95, 0) * CFrame.Angles(0, 0, -0.68), p.leather))
+	attach(torso, k.box("Belt", 1.76, 0.34, 1.08, k.at(0, 2.2, 0), p.leather))
+	attach(torso, k.box("Pouch", 0.5, 0.5, 0.3, k.at(-0.62, 1.95, -0.6), p.leather))
+	attach(torso, k.box("Collar", 1.1, 0.3, 1.04, k.at(0, 3.85, 0), Color3.fromRGB(150, 44, 40), M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Robe", 0.14, 1.5, 1.1, k.at(side * 0.86, 1.45, 0), p.cloth, M.Fabric))
+		attach(torso, k.box("RobeTrim", 0.16, 0.14, 1.14, k.at(side * 0.86, 0.75, 0), Color3.fromRGB(150, 44, 40), M.Fabric))
+	end
+	attach(torso, k.box("Robe", 1.72, 1.5, 0.14, k.at(0, 1.45, 0.52), p.cloth, M.Fabric))
+	return { color = p.cloth, sleeve = p.cloth, leg = p.vest, boot = p.leather, shoulder = elite and p.trim or p.leather, gloves = p.leather }
+end
+
+-- Đại pháp sư: áo choàng xanh đêm viền vàng, điểm sao; sau lưng là vòng phép tám ấn.
+function outfits.archmage(k, torso, p)
+	attach(torso, k.box("Breastplate", 1.3, 0.8, 1.1, k.at(0, 3.45, 0), p.trim, M.Metal))
+	attach(torso, k.ball("Gem", 0.34, k.at(0, 3.45, -0.6), p.glow, M.Neon))
+	attach(torso, k.box("Belt", 1.78, 0.3, 1.08, k.at(0, 2.25, 0), p.trim, M.Metal))
+	attach(torso, k.box("Robe", 0.6, 1.7, 0.12, k.at(0, 1.35, -0.55), p.cloth, M.Fabric))
+	attach(torso, k.box("Robe", 1.9, 1.8, 0.14, k.at(0, 1.3, 0.55), p.cloth, M.Fabric))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("Robe", 0.14, 1.8, 1.2, k.at(side * 0.95, 1.3, 0) * CFrame.Angles(0, 0, side * 0.12), p.cloth, M.Fabric))
+		attach(torso, k.box("RobeTrim", 0.16, 0.12, 1.24, k.at(side * 1.05, 0.42, 0), p.trim, M.Metal))
+		for index = 0, 2 do
+			attach(torso, k.ball("Star", 0.1, k.at(side * (0.35 + index * 0.18), 1 + index * 0.5, 0.64), p.glow, M.Neon))
+		end
+	end
+	local center = k.at(0, 4, 1.25)
+	hoop(k, torso, "RuneInner", center, 1.7, 16, 0.07, p.glow)
+	hoop(k, torso, "RuneOuter", center, 2.6, 24, 0.09, p.trim)
+	for index = 0, 7 do
+		local spot = center * CFrame.Angles(0, 0, index * math.pi / 4) * CFrame.new(0, 2.6 * k.scale, 0)
+		attach(torso, k.cyl("Seal", 0.6, 0.1, spot * FORWARD, p.trim, M.Metal))
+		attach(torso, k.ball("SealGem", 0.32, spot, p.glow, M.Neon))
+	end
+	return { color = p.cloth, sleeve = p.cloth, leg = DARK, boot = p.metal, shoulder = p.metal, gloves = p.skin }
+end
+
 function outfits.giant(k, torso, p)
 	attach(torso, k.egg("Belly", 2.1, 2, 1.7, k.at(0, 2.7, -0.2), GIANT_SKIN))
 	attach(torso, k.box("Strap", 0.3, 2.3, 1.3, k.at(0, 3, 0) * CFrame.Angles(0, 0, 0.7), p.leather))
@@ -1776,12 +2209,19 @@ local function newGrip(k, hand, x, length, color)
 	return attach(hand, k.cyl("Grip", 0.2, length, k.at(x, 2.2, -0.4), color, M.Wood), "WeaponJoint", k.at(x, 2.2, -0.4))
 end
 
-function weapons.Sword(k, hand, _, p, elite)
+function weapons.Sword(k, hand, _, p, elite, look)
 	local long = elite and 3.3 or 2.8
 	local grip = newGrip(k, hand, HAND, 0.7, DARK_WOOD)
 	attach(grip, k.box("Guard", 0.95, 0.18, 0.26, k.at(HAND, 2.6, -0.4), elite and p.trim or p.metal, M.Metal))
 	attach(grip, k.ball("Pommel", 0.3, k.at(HAND, 1.8, -0.4), elite and p.trim or p.metal, M.Metal))
-	attach(grip, k.box("Blade", 0.34, long, 0.12, k.at(HAND, 2.65 + long / 2, -0.4), STEEL, M.Metal))
+	local blade = attach(grip, k.box("Blade", 0.34, long, 0.12, k.at(HAND, 2.65 + long / 2, -0.4), look.flame and Color3.fromRGB(255, 214, 130) or STEEL, look.flame and M.Neon or M.Metal))
+	if look.flame then
+		local fire = Instance.new("Fire")
+		fire.Size = 3
+		fire.Heat = 4
+		fire.Color = Color3.fromRGB(255, 180, 70)
+		fire.Parent = blade
+	end
 	attach(grip, k.box("BladeTip", 0.24, 0.24, 0.11, k.at(HAND, 2.65 + long, -0.4) * CFrame.Angles(0, 0, math.rad(45)), STEEL, M.Metal))
 	marker(k, grip, "TrailBase", k.at(HAND, 3.2, -0.4))
 	marker(k, grip, "TrailTip", k.at(HAND, 2.7 + long, -0.4))
@@ -1845,6 +2285,17 @@ function weapons.Bow(k, _, off, p, elite)
 	arrow.Transparency = 1
 end
 
+-- Trượng phép: đầu trượng và lòng bàn tay trái phát sáng cùng màu phép.
+function weapons.Staff(k, hand, off, p, elite)
+	local grip = shaft(k, hand, 5.4, DARK_WOOD)
+	attach(grip, k.cyl("StaffCollar", 0.36, 0.3, k.at(HAND, 5.5, -0.4), p.trim, M.Metal))
+	for _, side in ipairs({ -1, 1 }) do
+		attach(grip, k.box("StaffClaw", 0.14, 0.8, 0.2, k.at(HAND + side * 0.34, 5.9, -0.4) * CFrame.Angles(0, 0, -side * 0.35), p.trim, M.Metal))
+	end
+	attach(grip, k.egg("StaffCrystal", 0.46, elite and 1.2 or 0.7, 0.46, k.at(HAND, 6.1, -0.4), p.glow, M.Neon))
+	attach(off, k.egg("PalmGlow", 0.5, 0.7, 0.5, k.at(-HAND, 1.6, -0.45), p.glow, M.Neon)).CastShadow = false
+end
+
 function weapons.Club(k, hand, _, p)
 	local grip = newGrip(k, hand, HAND, 1.4, DARK_WOOD)
 	attach(grip, k.cyl("ClubNeck", 0.5, 1.6, k.at(HAND, 3.4, -0.4), WOOD, M.Wood))
@@ -1858,7 +2309,7 @@ function weapons.Club(k, hand, _, p)
 end
 
 -- Khiên hình giọt nước: nửa trên vuông, nửa dưới vát nhọn, viền kim loại và hoa văn vàng.
-local function heaterShield(k, torso, p, elite)
+local function heaterShield(k, torso, p, elite, sun)
 	local face = k.at(-1.05, 2.75, -1) * CFrame.Angles(0, 0.2, 0)
 	local function plate(name, grow, depth, color, material)
 		attach(torso, k.box(name, 1.6 + grow, 1.3 + grow * 0.5, 0.16, face * CFrame.new(0, 0.55 * k.scale, -depth * k.scale), color, material))
@@ -1869,8 +2320,12 @@ local function heaterShield(k, torso, p, elite)
 		end
 	end
 	plate("ShieldRim", 0.26, 0, elite and p.trim or p.metal, M.Metal)
-	plate("Shield", 0, 0.1, p.cloth, M.SmoothPlastic)
+	plate("Shield", 0, 0.1, p.shield or p.cloth, M.SmoothPlastic)
 	local front = -0.22 * k.scale
+	if sun then
+		sunEmblem(k, torso, face * CFrame.new(0, 0.2 * k.scale, front), 0.6, p.trim)
+		return
+	end
 	attach(torso, k.box("Emblem", 0.18, 1.3, 0.08, face * CFrame.new(0, 0.1 * k.scale, front), p.trim, M.Metal))
 	attach(torso, k.box("Emblem", 0.75, 0.16, 0.08, face * CFrame.new(0, 0.05 * k.scale, front), p.trim, M.Metal))
 	attach(torso, k.egg("Emblem", 0.36, 0.6, 0.12, face * CFrame.new(0, 0.62 * k.scale, front), p.trim, M.Metal))
@@ -1879,16 +2334,54 @@ local function heaterShield(k, torso, p, elite)
 	end
 end
 
+-- Khiên tháp cao gần bằng người: ván gỗ, khung sắt đinh tán, huy hiệu sư tử vàng.
+local function towerShield(k, torso, p)
+	local face = k.at(-1.25, 2.22, -1.2) * CFrame.Angles(0, 0.12, 0)
+	local function on(x, y, z)
+		return face * CFrame.new(x * k.scale, y * k.scale, -z * k.scale)
+	end
+	for index = -1, 1 do
+		attach(torso, k.box("Plank", 0.62, 4.1, 0.2, on(index * 0.64, 0, 0), index == 0 and WOOD or DARK_WOOD, M.WoodPlanks))
+	end
+	for _, side in ipairs({ -1, 1 }) do
+		attach(torso, k.box("ShieldFrame", 0.24, 4.4, 0.32, on(side * 0.98, 0, 0.02), IRON, M.Metal))
+		attach(torso, k.box("ShieldFrame", 2.2, 0.26, 0.32, on(0, side * 2.08, 0.02), IRON, M.Metal))
+		attach(torso, k.box("ShieldPoint", 0.4, 0.4, 0.26, on(0, side * 1.9, 0.03) * CFrame.Angles(0, 0, math.rad(45)), IRON, M.Metal))
+		for row = -2, 2 do
+			attach(torso, k.ball("Rivet", 0.17, on(side * 0.98, row * 0.98, 0.19), p.trim, M.Metal))
+		end
+	end
+	-- Huy hiệu: tấm khiên nhỏ viền vàng.
+	attach(torso, k.box("CrestRim", 1.3, 1.2, 0.1, on(0, 0.35, 0.14), p.trim, M.Metal))
+	attach(torso, k.box("CrestRim", 0.92, 0.92, 0.1, on(0, -0.25, 0.14) * CFrame.Angles(0, 0, math.rad(45)), p.trim, M.Metal))
+	attach(torso, k.box("Crest", 1.14, 1.04, 0.1, on(0, 0.35, 0.18), DARK, M.Metal))
+	attach(torso, k.box("Crest", 0.8, 0.8, 0.1, on(0, -0.25, 0.18) * CFrame.Angles(0, 0, math.rad(45)), DARK, M.Metal))
+	-- Sư tử đứng hai chân, nhìn sang trái: bờm, đầu, thân, chân trước, chân sau, đuôi.
+	local function lion(x, y, width, height, turn)
+		attach(torso, k.egg("Lion", width, height, 0.14, on(-x, y, 0.25) * CFrame.Angles(0, 0, -(turn or 0)), p.trim, M.Metal))
+	end
+	lion(0.02, 0.5, 0.46, 0.5)
+	lion(-0.16, 0.6, 0.3, 0.24)
+	lion(0.06, 0.08, 0.34, 0.8, 0.25)
+	lion(-0.24, 0.24, 0.42, 0.13, -0.5)
+	lion(-0.2, 0.02, 0.4, 0.13, 0.2)
+	lion(-0.08, -0.42, 0.16, 0.5, -0.4)
+	lion(0.2, -0.42, 0.16, 0.5, 0.35)
+	lion(0.38, 0.18, 0.12, 0.7, -0.25)
+	lion(0.42, 0.55, 0.2, 0.2)
+end
+
 local function buildHuman(model, config, palette, s, base, anchor, riding)
 	local k = bodyKit(model, base, s)
 	k.scale = s
-	local look, elite = config.look, config.elite
+	local look, elite = config.look, config.elite or config.hero
+	local plated = look.outfit == "knight" or look.outfit == "paladin" or look.outfit == "warden"
 	local giant = look.outfit == "giant"
 	local torso = attach(anchor, k.box(riding and "Rider" or "Torso", 1.66, 1.95, 0.96, k.at(0, 2.88, 0), palette.cloth),
 		riding and "RiderJoint" or "BodyJoint", k.at(0, 0.1, 0))
 	local dress = outfits[look.outfit](k, torso, palette, elite)
 	torso.Color = dress.color
-	if dress.metalLegs and look.outfit == "knight" then
+	if plated then
 		torso.Material = M.Metal
 	end
 
@@ -1896,7 +2389,7 @@ local function buildHuman(model, config, palette, s, base, anchor, riding)
 	heads[look.head](k, head, palette, elite)
 
 	local arms = {}
-	local metalArms = look.outfit == "knight"
+	local metalArms = plated
 	for name, side in pairs({ RightArm = 1, LeftArm = -1 }) do
 		local x = side * HAND
 		local arm = attach(torso, k.box(name, 0.76, 1.4, 0.84, k.at(x, 3.1, 0), dress.sleeve, metalArms and M.Metal or M.SmoothPlastic),
@@ -1923,13 +2416,15 @@ local function buildHuman(model, config, palette, s, base, anchor, riding)
 		end
 	end
 
-	weapons[look.weapon](k, arms.RightArm, arms.LeftArm, palette, elite)
-	if look.shield then
-		heaterShield(k, torso, palette, elite or look.head == "Crown")
+	weapons[look.weapon](k, arms.RightArm, arms.LeftArm, palette, elite, look)
+	if look.shield == "Tower" then
+		towerShield(k, torso, palette)
+	elseif look.shield then
+		heaterShield(k, torso, palette, elite or look.head == "Crown", look.sun)
 	end
 	if look.cape or (elite and not config.ranged) then
 		attach(torso, k.box("Cape", 1.7, 2.6, 0.14, k.at(0, 2.6, 0.78) * CFrame.Angles(math.rad(-9), 0, 0),
-			look.cape and Color3.fromRGB(176, 40, 48) or palette.cloth, M.Fabric))
+			look.cape and (palette.cape or Color3.fromRGB(176, 40, 48)) or palette.cloth, M.Fabric))
 	end
 end
 
@@ -2047,11 +2542,15 @@ function AssetFactory.BuildAll()
 	for team, palette in pairs(PALETTES) do
 		for typeName, config in pairs(UnitConfig.Types) do
 			local name = team .. "_" .. typeName
-			-- Xe công thành và trùm chỉ có bên địch, chỉ huy chỉ có bên ta.
-			local skip = (team == "Ally" and (config.siege or config.boss)) or (team == "Enemy" and typeName == "Commander")
+			-- Xe công thành và trùm chỉ có bên địch, chỉ huy và anh hùng chỉ có bên ta.
+			local skip = (team == "Ally" and (config.siege or config.boss)) or (team == "Enemy" and (config.hero or typeName == "Commander"))
 			if not skip and not units:FindFirstChild(name) then
 				local model = newModel(name)
-				buildUnit(model, config, palette)
+				local colors = table.clone(palette)
+				for key, color in pairs(UNIT_PALETTES[typeName] or {}) do
+					colors[key] = color
+				end
+				buildUnit(model, config, colors)
 				model.Parent = units
 			end
 		end
@@ -2063,7 +2562,7 @@ return AssetFactory
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX40"><Properties>
+<Item class="ModuleScript" referent="RBX41"><Properties>
 <string name="Name">Buffs</string>
 <ProtectedString name="Source"><![CDATA[-- Hệ số cộng thêm cho quân ta: nhà huấn luyện, cấp Lâu Đài và kỹ năng Đức Tin.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2138,7 +2637,7 @@ return Buffs
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX41"><Properties>
+<Item class="ModuleScript" referent="RBX42"><Properties>
 <string name="Name">BuildingServer</string>
 <ProtectedString name="Source"><![CDATA[-- Đặt / nâng cấp / bán công trình. Client chỉ gửi yêu cầu, mọi kiểm tra nằm ở đây.
 local Players = game:GetService("Players")
@@ -2192,14 +2691,16 @@ local function applyLevel(building, level, branch)
 	AssetFactory.ApplyLevel(building.model, level)
 end
 
--- Tường gồm 4 nhánh "ArmN/E/S/W". Chỉ hiện nhánh nối với tường, cổng, tháp bên cạnh để hàng tường liền mạch.
+-- Hai kiểu chi tiết theo 4 phía N/E/S/W, thay đổi theo ô bên cạnh:
+-- "Arm" (chân tháp gỗ) chỉ hiện ở phía nối với tường, cổng, tháp để hàng tường liền mạch;
+-- "Rail" (lan can tường) chỉ hiện ở phía hở, để mặt tường thông nhau cho cung thủ đứng.
 local ARMS = {
-	{ name = "ArmN", x = 0, z = -1, opposite = "ArmS" }, { name = "ArmE", x = 1, z = 0, opposite = "ArmW" },
-	{ name = "ArmS", x = 0, z = 1, opposite = "ArmN" }, { name = "ArmW", x = -1, z = 0, opposite = "ArmE" },
+	{ name = "ArmN", rail = "RailN", x = 0, z = -1, opposite = "ArmS" }, { name = "ArmE", rail = "RailE", x = 1, z = 0, opposite = "ArmW" },
+	{ name = "ArmS", rail = "RailS", x = 0, z = 1, opposite = "ArmN" }, { name = "ArmW", rail = "RailW", x = -1, z = 0, opposite = "ArmE" },
 }
 
 local function refreshArms(building)
-	if not building.arms then
+	if not building.arms and not building.rails then
 		return
 	end
 	local cell, shown, count = building.cells[1], {}, 0
@@ -2209,6 +2710,12 @@ local function refreshArms(building)
 			shown[arm.name] = true
 			count = count + 1
 		end
+	end
+	if building.rails then
+		for _, arm in ipairs(ARMS) do
+			building.rails[arm.rail].Parent = not shown[arm.name] and building.model or nil
+		end
+		return
 	end
 	if count == 0 then -- đứng một mình: theo hướng người chơi xoay
 		shown[building.rotation % 2 == 0 and "ArmE" or "ArmN"] = true
@@ -2249,15 +2756,20 @@ local function createModel(building)
 	model:SetAttribute("OwnerId", building.owner and building.owner.UserId or 0)
 	model:SetAttribute("Invested", building.invested)
 	applyLevel(building, 1)
-	building.arms = nil
+	building.arms, building.rails = nil, nil
 	if model:FindFirstChild("ArmN") then
 		building.arms = {}
 		for _, arm in ipairs(ARMS) do
 			building.arms[arm.name] = model[arm.name]
 		end
+	elseif model:FindFirstChild("RailN") then
+		building.rails = {}
+		for _, arm in ipairs(ARMS) do
+			building.rails[arm.rail] = model[arm.rail]
+		end
 	end
 	-- Công trình có nhánh tự xếp theo ô bên cạnh nên không xoay cả khối.
-	local turn = building.arms and 0 or building.rotation
+	local turn = (building.arms or building.rails) and 0 or building.rotation
 	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * turn), 0))
 	refreshArms(building)
 	model.Parent = workspace.Buildings
@@ -2335,6 +2847,12 @@ function BuildingServer.GetBlocker(cx, cz, team)
 		return nil
 	end
 	return building
+end
+
+-- Độ cao mặt tường ở ô này, nil nếu không có tường đứng lên được.
+function BuildingServer.GetWallTop(cx, cz)
+	local building = cells[GridUtil.Key(cx, cz)]
+	return building and building.config.walkHeight
 end
 
 function BuildingServer.FromModel(model)
@@ -2505,7 +3023,7 @@ return BuildingServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX42"><Properties>
+<Item class="ModuleScript" referent="RBX43"><Properties>
 <string name="Name">CastleServer</string>
 <ProtectedString name="Source"><![CDATA[-- Lâu Đài: máu, cấp độ 1-5 và việc nâng cấp. Lâu Đài là của chung mọi người chơi.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2514,7 +3032,11 @@ local EconomyManager = require(script.Parent.EconomyManager)
 local Effects = require(script.Parent.Effects)
 local MapBuilder = require(script.Parent.MapBuilder)
 
-local CastleServer = { Level = 1, Health = 1 }
+local CastleServer = {
+	Level = 1,
+	Health = 1,
+	Invincible = false, -- chỉ DebugServer bật
+}
 
 local model = nil
 
@@ -2541,6 +3063,9 @@ function CastleServer.Reset()
 end
 
 function CastleServer.Damage(amount)
+	if CastleServer.Invincible then
+		return
+	end
 	CastleServer.Health = math.max(0, CastleServer.Health - amount)
 	publish()
 end
@@ -2548,6 +3073,15 @@ end
 function CastleServer.DawnRepair()
 	local max = CastleServer.Stats().health
 	CastleServer.Health = math.min(max, CastleServer.Health + max * GameConfig.CASTLE_DAWN_REPAIR)
+	publish()
+end
+
+-- Lên cấp `level` mà không trừ vàng; máu tăng thêm đúng phần máu tối đa vừa có.
+function CastleServer.SetLevel(level)
+	local gained = GameConfig.Castle[level].health - CastleServer.Stats().health
+	CastleServer.Level = level
+	CastleServer.Health = CastleServer.Health + gained
+	MapBuilder.BuildCastle(model, level)
 	publish()
 end
 
@@ -2559,11 +3093,7 @@ function CastleServer.Upgrade(player)
 	if not EconomyManager.TrySpend(player, nextStats.cost) then
 		return false, "Không đủ vàng"
 	end
-	local gained = nextStats.health - CastleServer.Stats().health
-	CastleServer.Level = CastleServer.Level + 1
-	CastleServer.Health = CastleServer.Health + gained
-	MapBuilder.BuildCastle(model, CastleServer.Level)
-	publish()
+	CastleServer.SetLevel(CastleServer.Level + 1)
 	Effects.Play("Upgrade", { position = Vector3.new(0, 0, 0), big = true })
 	Effects.NotifyAll("Lâu Đài đã lên cấp " .. CastleServer.Level .. "!")
 	return true
@@ -2573,9 +3103,10 @@ return CastleServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX43"><Properties>
+<Item class="ModuleScript" referent="RBX44"><Properties>
 <string name="Name">CombatAI</string>
-<ProtectedString name="Source"><![CDATA[-- Quản lý mọi đơn vị (địch và lính đồng minh): di chuyển, tìm đường, phá tường, giao chiến.
+<ProtectedString name="Source"><![CDATA[-- Quản lý mọi đơn vị (địch và lính đồng minh): di chuyển, va chạm, leo tường, phá tường, giao chiến.
+-- unit.position luôn nằm trên mặt đất (Y = 0); độ cao khi đứng trên tường nằm ở unit.lift.
 -- Đơn vị là Model neo (Anchored) do server dịch chuyển; client làm mượt và diễn hoạt ảnh.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
@@ -2595,10 +3126,15 @@ local CombatAI = {
 }
 
 local RETARGET_TIME = 0.25
-local BREACH_REPATH_TIME = 3 -- đang phá tường thì vẫn thỉnh thoảng thử tìm đường khác
-local BLOCKED_TIME = 0.6 -- vướng góc tường lâu hơn mức này thì mới đập
 local WAYPOINT_RADIUS = 1
-local SEPARATION = 2.2
+local CLIMB_RADIUS = 0.6 -- đi trên mặt tường phải bám sát tâm ô hơn
+local ARRIVE_RADIUS = 1.5
+local BODY_RADIUS = 1.1
+local HOLD_WEIGHT = 0.35 -- đơn vị đứng giữ chỗ khó bị xê dịch hơn lúc đang đi
+local SLIP = 0.6 -- đồng đội vướng nhau thì lách sang bên
+local REGEN_TIME = 1
+local AURA_TIME = 0.25 -- nhịp quét lại hào quang
+local MANA_STEP = 5 -- chỉ gửi mana cho client theo nấc, để không đồng bộ liên tục
 
 local random = Random.new()
 local nextId = 0
@@ -2625,7 +3161,16 @@ local function setState(unit, state)
 end
 
 local function syncTransform(unit)
-	unit.root.CFrame = CFrame.lookAt(unit.position, unit.position + unit.facing)
+	local position = unit.position + Vector3.new(0, unit.lift, 0)
+	unit.root.CFrame = CFrame.lookAt(position, position + unit.facing)
+end
+
+-- Độ cao mặt tường dưới một điểm, 0 nếu là mặt đất hoặc đơn vị không leo tường được.
+local function wallTopAt(unit, position)
+	if unit.team ~= "Ally" or not unit.config.climbsWalls then
+		return 0
+	end
+	return BuildingServer.GetWallTop(GridUtil.ToCell(position.X, position.Z)) or 0
 end
 
 local function face(unit, target)
@@ -2638,9 +3183,10 @@ end
 
 ------------------------------------------------------------------ Sinh / diệt
 
--- Máu tối đa của quân ta thay đổi theo nhà huấn luyện; giữ nguyên tỉ lệ máu hiện tại.
+-- Máu tối đa của quân ta thay đổi theo nhà huấn luyện và hào quang; giữ nguyên tỉ lệ máu hiện tại,
+-- nên ra vào vùng hào quang không hồi máu mà cũng không làm lính chết.
 local function refreshHealth(unit)
-	local maxHealth = math.floor(unit.baseHealth * Buffs.UnitHealth(unit.config.class) + 0.5)
+	local maxHealth = math.floor(unit.baseHealth * Buffs.UnitHealth(unit.config.class) + 0.5) + (unit.auraHealth or 0)
 	if maxHealth ~= unit.maxHealth then
 		unit.health = unit.health / unit.maxHealth * maxHealth
 		unit.maxHealth = maxHealth
@@ -2677,9 +3223,13 @@ function CombatAI.Spawn(team, typeName, position, options)
 		cooldown = 0,
 		retarget = random:NextNumber(0, RETARGET_TIME),
 		attackCount = 0,
-		blockedFor = 0,
+		body = config.body or BODY_RADIUS * (config.look.scale or 1),
+		lift = 0,
+		regenIn = REGEN_TIME,
+		mana = config.mana and config.mana.max,
+		invulnerableFor = 0,
+		barrierFor = 0,
 		pathRequest = 0,
-		pathVersion = -1,
 		repathIn = 0,
 		alive = true,
 	}
@@ -2688,12 +3238,17 @@ function CombatAI.Spawn(team, typeName, position, options)
 	model:SetAttribute("Health", health)
 	model:SetAttribute("MaxHealth", health)
 	model:SetAttribute("AttackCount", 0)
+	if unit.mana then
+		model:SetAttribute("Mana", unit.mana)
+	end
 	model:SetAttribute("OwnerId", options.owner and options.owner.UserId or 0)
 	setState(unit, "Idle")
 	if team == "Enemy" then
-		face(unit, Vector3.new(0, 0, 0))
+		face(unit, GridUtil.KeepGoalFrom(unit.position))
 	end
-	model:PivotTo(CFrame.lookAt(unit.position, unit.position + unit.facing))
+	unit.lift = wallTopAt(unit, unit.position)
+	syncTransform(unit)
+	model:PivotTo(unit.root.CFrame)
 	model.Parent = team == "Enemy" and workspace.Enemies or workspace.Allies
 	table.insert(CombatAI.Units[team], unit)
 	byModel[model] = unit
@@ -2706,6 +3261,16 @@ end
 function CombatAI.FromModel(model)
 	local unit = typeof(model) == "Instance" and byModel[model]
 	return unit and unit.alive and unit or nil
+end
+
+-- Đơn vị còn sống thuộc loại `typeName` của một người chơi (dùng cho anh hùng).
+function CombatAI.FindOwned(owner, typeName)
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		if unit.owner == owner and unit.type == typeName then
+			return unit
+		end
+	end
+	return nil
 end
 
 -- Bỏ đơn vị khỏi trận mà không tính là bị hạ.
@@ -2745,16 +3310,20 @@ function CombatAI.ReturnHome()
 	end
 end
 
--- kind: "Arrow" có thể bị khiên đỡ hoàn toàn, "Melee" thì không.
+-- kind: "Arrow" có thể bị khiên đỡ hoàn toàn, "Spell" được Lãnh Địa Mana giảm bớt; "Melee", "Blast" thì không.
 function CombatAI.Damage(unit, amount, kind)
-	if not unit.alive then
+	if not unit.alive or unit.invulnerableFor > 0 then
 		return
 	end
 	if kind == "Arrow" and unit.config.blockArrow and random:NextNumber(0, 1) < unit.config.blockArrow then
 		Effects.Play("Block", { position = unit.position })
 		return
 	end
-	unit.health = unit.health - amount
+	local reduction = unit.auraReduction or 0
+	if kind == "Spell" then
+		reduction = math.max(reduction, unit.auraSpellReduction or 0)
+	end
+	unit.health = unit.health - amount * (1 - reduction)
 	if unit.health > 0 then
 		unit.model:SetAttribute("Health", unit.health)
 		return
@@ -2778,11 +3347,12 @@ function CombatAI.GetInRadius(team, center, radius)
 	return found
 end
 
-function CombatAI.GetNearest(team, center, radius)
+-- accept(đơn vị): bộ lọc thêm, bỏ trống thì nhận tất cả.
+function CombatAI.GetNearest(team, center, radius, accept)
 	local best, bestDistance = nil, radius
 	for _, unit in ipairs(CombatAI.Units[team]) do
 		local distance = flatDistance(unit.position, center)
-		if distance <= bestDistance then
+		if distance <= bestDistance and (not accept or accept(unit)) then
 			best, bestDistance = unit, distance
 		end
 	end
@@ -2803,10 +3373,126 @@ function CombatAI.ClearAll()
 	end
 end
 
+------------------------------------------------------------------ Hào quang, mana, bất tử
+
+local auraIn = 0
+
+-- Quét lại từ đầu mỗi nhịp: anh hùng chết hay lính đi ra khỏi vùng thì hiệu ứng tự hết.
+-- Đứng trong nhiều hào quang cùng loại thì lấy mức cao nhất. Hào quang không tác dụng lên chính anh hùng.
+local function refreshAuras()
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		unit.auraDamage, unit.auraReduction, unit.auraSpellReduction = 0, 0, 0
+		unit.auraMana, unit.auraHealth, unit.auraRegen = 0, 0, 0
+	end
+	for _, source in ipairs(CombatAI.Units.Ally) do
+		local aura = source.config.aura
+		if aura then
+			for _, unit in ipairs(CombatAI.GetInRadius("Ally", source.position, aura.radius * GameConfig.RANGE_UNIT)) do
+				if unit ~= source then
+					unit.auraDamage = math.max(unit.auraDamage, aura.damage or 0, aura.classDamage and aura.classDamage[unit.config.class] or 0)
+					unit.auraReduction = math.max(unit.auraReduction, aura.reduction or 0)
+					unit.auraSpellReduction = math.max(unit.auraSpellReduction, aura.spellReduction or 0)
+					unit.auraRegen = math.max(unit.auraRegen, aura.regen or 0)
+					unit.auraMana = math.max(unit.auraMana, aura.manaRegen or 0)
+					unit.auraHealth = math.max(unit.auraHealth, aura.health or 0)
+				end
+			end
+		end
+	end
+	for _, unit in ipairs(CombatAI.Units.Ally) do
+		refreshHealth(unit)
+	end
+end
+
+local function setMana(unit, value)
+	unit.mana = math.clamp(value, 0, unit.config.mana.max)
+	unit.model:SetAttribute("Mana", math.floor(unit.mana / MANA_STEP) * MANA_STEP)
+end
+
+function CombatAI.MakeInvulnerable(unit, duration)
+	if unit.alive then
+		unit.invulnerableFor = math.max(unit.invulnerableFor, duration)
+		unit.model:SetAttribute("Invulnerable", true)
+	end
+end
+
+-- Dựng trường chắn phẳng trước mặt `unit`; tấm chắn đi và xoay theo người cầm khiên.
+function CombatAI.RaiseBarrier(unit, skill)
+	if unit.alive then
+		unit.barrierFor = skill.duration
+		unit.barrierHalf = skill.width * GameConfig.RANGE_UNIT / 2
+		unit.barrierOffset = skill.offset * GameConfig.RANGE_UNIT
+		unit.model:SetAttribute("Barrier", true)
+	end
+end
+
+-- Điểm phát bắn từ `from` tới `to` chạm trường chắn của đội `team`, nil nếu không bị cản.
+-- Chỉ cản đạn bay từ mặt trước ra sau: lính đứng sau khiên vẫn được che, địch đã lọt vào trong thì không.
+local function interceptShot(team, from, to)
+	local best, bestTime
+	for _, unit in ipairs(CombatAI.Units[team]) do
+		if unit.barrierFor > 0 then
+			local facing = unit.facing
+			local center = unit.position + facing * unit.barrierOffset
+			local before = (from.X - center.X) * facing.X + (from.Z - center.Z) * facing.Z
+			local after = (to.X - center.X) * facing.X + (to.Z - center.Z) * facing.Z
+			if before > 0 and after <= 0 then
+				local time = before / (before - after)
+				local x, z = from.X + (to.X - from.X) * time, from.Z + (to.Z - from.Z) * time
+				local side = (x - center.X) * facing.Z - (z - center.Z) * facing.X
+				if math.abs(side) <= unit.barrierHalf and (not best or time < bestTime) then
+					best, bestTime = Vector3.new(x, 0, z), time
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Quân ta tự hồi máu mỗi giây. Hào quang của Gonbal chỉ nhân phần hồi của lính, không nhân phần của anh hùng.
+local function stepRegen(unit, dt)
+	local flat, percent = unit.config.regen or 0, unit.config.regenPercent or 0
+	if unit.team ~= "Ally" or flat + percent == 0 then
+		return
+	end
+	unit.regenIn = unit.regenIn - dt
+	if unit.regenIn <= 1e-6 then
+		unit.regenIn = unit.regenIn + REGEN_TIME
+		if unit.health < unit.maxHealth then
+			CombatAI.Heal(unit, flat * (1 + (unit.auraRegen or 0)) + unit.maxHealth * percent)
+		end
+	end
+end
+
+local function stepStatus(unit, dt)
+	stepRegen(unit, dt)
+	if unit.barrierFor > 0 then
+		unit.barrierFor = math.max(0, unit.barrierFor - dt)
+		if unit.barrierFor == 0 then
+			unit.model:SetAttribute("Barrier", false)
+		end
+	end
+	if unit.invulnerableFor > 0 then
+		unit.invulnerableFor = math.max(0, unit.invulnerableFor - dt)
+		if unit.invulnerableFor == 0 then
+			unit.model:SetAttribute("Invulnerable", false)
+		end
+	end
+	if unit.mana and unit.mana < unit.config.mana.max then
+		setMana(unit, unit.mana + unit.config.mana.regen * (1 + (unit.auraMana or 0)) * dt)
+	end
+end
+
 ------------------------------------------------------------------ Tấn công
 
+-- Trả về true nếu đòn đánh tới được mục tiêu (đang hồi, cạn mana hay bị trường chắn cản thì không).
 local function beginAttack(unit, targetPosition)
 	face(unit, targetPosition)
+	local spell = unit.config.spell
+	if spell and unit.mana and unit.mana < (spell.mana or 0) then
+		setState(unit, "Idle") -- cạn mana: đứng chờ hồi
+		return false
+	end
 	setState(unit, "Attack")
 	if unit.cooldown > 0 then
 		return false
@@ -2815,12 +3501,25 @@ local function beginAttack(unit, targetPosition)
 	unit.cooldown = unit.config.interval / speed
 	unit.attackCount = unit.attackCount + 1
 	unit.model:SetAttribute("AttackCount", unit.attackCount)
+	local blockedAt = unit.config.ranged and interceptShot(unit.team == "Enemy" and "Ally" or "Enemy", unit.position, targetPosition)
+	if blockedAt then
+		targetPosition = blockedAt -- đạn dừng ngay tại tấm chắn
+		Effects.Play("BarrierHit", { position = blockedAt, delay = flatDistance(unit.position, blockedAt) / (spell and 80 or 90) })
+	end
 	if unit.config.slam then
 		-- Giơ chùy trước, đòn đập rơi xuống sau `windup` giây.
 		unit.slam = { left = unit.config.slam.windup, position = unit.position + unit.facing * unit.range * 0.75 }
+	elseif spell then
+		if unit.mana then
+			setMana(unit, unit.mana - (spell.mana or 0))
+		end
+		Effects.Play("Spell", {
+			from = unit.position + Vector3.new(0, 4 + unit.lift, 0), to = targetPosition + Vector3.new(0, 2, 0),
+			style = spell.style, radius = spell.splash * GameConfig.RANGE_UNIT,
+		})
 	elseif unit.config.ranged then
 		Effects.Play("Arrow", {
-			from = unit.position + Vector3.new(0, 3, 0),
+			from = unit.position + Vector3.new(0, 3 + unit.lift, 0),
 			to = targetPosition + Vector3.new(0, 2.5, 0),
 			speed = 90,
 		})
@@ -2829,18 +3528,22 @@ local function beginAttack(unit, targetPosition)
 			position = targetPosition, from = unit.position, weapon = unit.config.look.weapon,
 		})
 	end
-	return not unit.config.slam -- đòn đập đất tự gây sát thương khi rơi xuống
+	return not unit.config.slam and not blockedAt -- đòn đập đất tự gây sát thương khi rơi xuống
 end
 
 local function damageOf(unit)
-	return unit.team == "Ally" and unit.damage * Buffs.UnitDamage(unit.config.class) or unit.damage
+	return unit.team == "Ally" and unit.damage * Buffs.UnitDamage(unit.config.class) * (1 + (unit.auraDamage or 0)) or unit.damage
 end
 
 local function attackUnit(unit, target)
-	if not beginAttack(unit, target.position) then
+	if not beginAttack(unit, target.position + Vector3.new(0, target.lift, 0)) then
 		return
 	end
 	local config = unit.config
+	if config.spell then
+		CombatAI.DamageArea(target.team, target.position, config.spell.splash * GameConfig.RANGE_UNIT, damageOf(unit), config.knockback, "Spell")
+		return
+	end
 	local amount = damageOf(unit) * (config.bonusAgainst and config.bonusAgainst[target.config.class] or 1)
 	CombatAI.Damage(target, amount, config.ranged and "Arrow" or "Melee")
 	-- Đẩy lùi theo hướng đòn đánh; lính cầm khiên gần như đứng yên.
@@ -2862,12 +3565,12 @@ local function attackKeep(unit)
 	end
 end
 
--- Sát thương diện rộng lên một đội, hất văng từ tâm nổ.
-function CombatAI.DamageArea(team, center, radius, amount, knockback)
+-- Sát thương diện rộng lên một đội, hất văng từ tâm nổ. kind: "Spell" nếu là đòn phép.
+function CombatAI.DamageArea(team, center, radius, amount, knockback, kind)
 	for _, target in ipairs(CombatAI.GetInRadius(team, center, radius)) do
 		local dx, dz = target.position.X - center.X, target.position.Z - center.Z
 		local length = math.max(math.sqrt(dx * dx + dz * dz), 0.1)
-		CombatAI.Damage(target, amount, "Blast")
+		CombatAI.Damage(target, amount, kind or "Blast")
 		local push = knockback * (1 - target.config.steadiness)
 		if target.alive and push > 0.05 then
 			CombatAI.Nudge(target, dx / length * push, dz / length * push)
@@ -2912,6 +3615,9 @@ local function blockerAt(unit, x, z)
 	if GridUtil.IsKeepCell(cx, cz) then
 		return "Keep"
 	end
+	if unit.route and BuildingServer.GetWallTop(cx, cz) then
+		return nil -- đang leo hoặc đi trên mặt tường
+	end
 	return BuildingServer.GetBlocker(cx, cz, unit.team)
 end
 
@@ -2948,29 +3654,76 @@ end
 
 function CombatAI.Nudge(unit, dx, dz)
 	local x, z = unit.position.X + dx, unit.position.Z + dz
+	if unit.lift > 0 and not unit.route then -- đứng gác trên tường thì không bị xô khỏi đoạn tường đó
+		local cx, cz = GridUtil.ToCell(x, z)
+		local ox, oz = GridUtil.ToCell(unit.position.X, unit.position.Z)
+		if cx ~= ox or cz ~= oz then
+			return
+		end
+	end
 	if not blockerAt(unit, x, z) then
 		unit.position = Vector3.new(x, 0, z)
 	end
 end
 
--- Đẩy nhẹ các đơn vị cùng đội ra xa nhau để không chồng lên nhau.
--- Đơn vị vững (steadiness cao) giữ chỗ, đơn vị nhẹ hơn phải dạt ra.
-local function separate(list, dt)
-	for i = 1, #list do
-		local a = list[i]
-		for j = i + 1, #list do
-			local b = list[j]
-			local dx, dz = a.position.X - b.position.X, a.position.Z - b.position.Z
-			local d = math.sqrt(dx * dx + dz * dz)
-			if d < SEPARATION then
-				if d < 0.01 then
-					dx, dz, d = random:NextNumber(-1, 1), random:NextNumber(-1, 1), 1
-				end
-				local wa, wb = 1.1 - a.config.steadiness, 1.1 - b.config.steadiness
-				local push = (SEPARATION - d) * 4 * dt / d / (wa + wb)
-				CombatAI.Nudge(a, dx * push * wa, dz * push * wa)
-				CombatAI.Nudge(b, -dx * push * wb, -dz * push * wb)
+-- Mức nhường chỗ khi va chạm: càng vững thì càng ít bị xê dịch, đứng giữ chỗ thì chắc hơn lúc đang đi.
+local function yieldOf(unit)
+	return (1.1 - unit.config.steadiness) * (unit.state == "Walk" and 1 or HOLD_WEIGHT)
+end
+
+-- Va chạm thân người: hai đơn vị chồng lên nhau bị đẩy ra cho hết phần chồng, dù cùng đội hay khác đội,
+-- nên một hàng lính chặn được đường. Đồng đội vướng nhau thì lách qua, địch thì không.
+local function resolvePair(a, b)
+	local reach = a.body + b.body
+	local dx, dz = a.position.X - b.position.X, a.position.Z - b.position.Z
+	if math.abs(dx) >= reach or math.abs(dz) >= reach or (a.lift > 0) ~= (b.lift > 0) then
+		return
+	end
+	local distance = math.sqrt(dx * dx + dz * dz)
+	if distance >= reach then
+		return
+	end
+	if distance < 0.01 then
+		local angle = random:NextNumber(0, 2 * math.pi)
+		dx, dz, distance = math.cos(angle) * 0.01, math.sin(angle) * 0.01, 0.01
+	end
+	local nx, nz = dx / distance, dz / distance
+	if a.team == b.team then
+		local aWalks, bWalks = a.state == "Walk", b.state == "Walk"
+		local opposed = a.facing.X * b.facing.X + a.facing.Z * b.facing.Z < 0
+		if aWalks ~= bWalks or (aWalks and opposed) then
+			nx, nz = nx - nz * SLIP, nz + nx * SLIP
+		end
+	end
+	local ya, yb = yieldOf(a), yieldOf(b)
+	local push = (reach - distance) / (ya + yb)
+	CombatAI.Nudge(a, nx * push * ya, nz * push * ya)
+	CombatAI.Nudge(b, -nx * push * yb, -nz * push * yb)
+end
+
+local function resolveBodies()
+	-- Sắp theo trục X rồi chỉ xét các đơn vị đứng gần nhau, để trận đông quân không phải so mọi cặp.
+	local all, widest = {}, 0
+	for _, list in ipairs({ CombatAI.Units.Enemy, CombatAI.Units.Ally }) do
+		for _, unit in ipairs(list) do
+			table.insert(all, { unit = unit, x = unit.position.X, id = unit.id })
+			widest = math.max(widest, unit.body)
+		end
+	end
+	table.sort(all, function(a, b)
+		if a.x ~= b.x then
+			return a.x < b.x
+		end
+		return a.id < b.id
+	end)
+	for i = 1, #all do
+		local a = all[i]
+		local limit = a.x + a.unit.body + widest
+		for j = i + 1, #all do
+			if all[j].x >= limit then
+				break
 			end
+			resolvePair(a.unit, all[j].unit)
 		end
 	end
 end
@@ -2978,17 +3731,12 @@ end
 local function requestPath(unit, goal)
 	unit.pathRequest = unit.pathRequest + 1
 	local requestId = unit.pathRequest
-	unit.pathVersion = BuildingServer.GridVersion
-	Navigation.Request(unit.position, goal, unit.team, function(points)
+	Navigation.Request(unit.position, goal, function(points)
 		if not unit.alive or unit.pathRequest ~= requestId then
 			return
 		end
 		unit.path = points
 		unit.pathIndex = 1
-		unit.noPath = points == nil
-		if points then
-			unit.breaching = nil -- đã có đường vòng, thôi phá tường
-		end
 	end)
 end
 
@@ -3007,11 +3755,17 @@ end
 
 ------------------------------------------------------------------ AI địch
 
+local function isOnGround(unit)
+	return unit.lift == 0
+end
+
+-- Địch không rời đường tiến quân để đuổi lính: chỉ đánh những gì đã vừa tầm.
 local function pickEnemyTarget(unit)
 	local config = unit.config
 	if not config.ignoreUnits then
-		local ally, distance = CombatAI.GetNearest("Ally", unit.position, config.aggro)
-		if ally and (distance <= unit.range or Navigation.IsLineClear(unit.position, ally.position, "Enemy")) then
+		-- Cận chiến không với tới cung thủ trên mặt tường.
+		local ally = CombatAI.GetNearest("Ally", unit.position, unit.range, not config.ranged and isOnGround or nil)
+		if ally then
 			return ally, nil
 		end
 	end
@@ -3034,29 +3788,8 @@ local function pickEnemyTarget(unit)
 	return nil, nil
 end
 
--- Quyết định khi nào cần tính lại đường tới Lâu Đài.
-local function updateEnemyPath(unit, dt)
-	unit.repathIn = unit.repathIn - dt
-	if unit.pathVersion == -1 then
-		requestPath(unit, GridUtil.KeepGoalFrom(unit.position))
-	elseif unit.pathVersion ~= BuildingServer.GridVersion then
-		-- Lưới vừa thay đổi: đợi một nhịp để navmesh của Roblox cập nhật.
-		if not unit.repathQueued then
-			unit.repathQueued = true
-			unit.repathIn = 0.3 + random:NextNumber(0, 0.3)
-		elseif unit.repathIn <= 0 then
-			unit.repathQueued = false
-			unit.repathIn = BREACH_REPATH_TIME
-			requestPath(unit, GridUtil.KeepGoalFrom(unit.position))
-		end
-	elseif (unit.noPath or unit.breaching) and unit.repathIn <= 0 then
-		unit.repathIn = BREACH_REPATH_TIME
-		requestPath(unit, GridUtil.KeepGoalFrom(unit.position))
-	end
-end
-
+-- Địch đi thẳng từ trại tới Lâu Đài, gặp công trình chắn đường thì phá chứ không đi vòng.
 local function stepEnemy(unit, dt)
-	local config = unit.config
 	if unit.slam then
 		stepSlam(unit, dt)
 		return
@@ -3068,12 +3801,8 @@ local function stepEnemy(unit, dt)
 	end
 
 	local ally = unit.targetUnit
-	if ally and ally.alive then
-		if flatDistance(unit.position, ally.position) <= unit.range then
-			attackUnit(unit, ally)
-		elseif moveToward(unit, ally.position, dt) then
-			unit.targetUnit = nil
-		end
+	if ally and ally.alive and flatDistance(unit.position, ally.position) <= unit.range then
+		attackUnit(unit, ally)
 		return
 	end
 
@@ -3088,53 +3817,71 @@ local function stepEnemy(unit, dt)
 		return
 	end
 
-	if not config.straight then
-		updateEnemyPath(unit, dt)
+	if unit.breaching and not unit.breaching.destroyed then
+		attackBuilding(unit, unit.breaching)
+		return
 	end
-
-	if unit.breaching then
-		if not unit.breaching.destroyed then
-			attackBuilding(unit, unit.breaching)
-			return
-		end
-		unit.breaching = nil
-	end
-
-	local direct = config.straight or unit.noPath
-	local blocker, finished = nil, false
-	if direct then
-		blocker = moveToward(unit, GridUtil.KeepGoalFrom(unit.position), dt)
-	elseif unit.path then
-		blocker, finished = followPath(unit, dt)
-		if finished then
-			moveToward(unit, Vector3.new(0, 0, 0), dt)
-		end
-	else
-		setState(unit, "Idle") -- đang chờ kết quả tìm đường
-	end
-
-	if blocker and blocker ~= "Keep" then
-		unit.blockedFor = unit.blockedFor + dt
-		if direct or unit.blockedFor >= BLOCKED_TIME then
-			unit.blockedFor = 0
-			unit.breaching = blocker
-			unit.repathIn = BREACH_REPATH_TIME
-		end
-	else
-		unit.blockedFor = 0
-	end
+	local blocker = moveToward(unit, GridUtil.KeepGoalFrom(unit.position), dt)
+	unit.breaching = blocker ~= "Keep" and blocker or nil
 end
 
 ------------------------------------------------------------------ AI lính đồng minh
 
+-- Leo lên tường, đi trên mặt tường hoặc leo xuống. Trả về true nếu đã đi bước này,
+-- hoặc false kèm chân tường cần đi bộ tới trước.
+local function stepClimb(unit, goal, onWall, goalOnWall, dt)
+	if not unit.route then
+		local route
+		if onWall then
+			route = goalOnWall and Navigation.WallRoute(unit.position, goal)
+			if route then
+				table.insert(route, goal)
+			else
+				route = Navigation.WallRoute(unit.position) -- xuống đất rồi đi tiếp
+			end
+		elseif goalOnWall then
+			local down = Navigation.WallRoute(goal)
+			local foot = down and down[#down]
+			if foot and flatDistance(unit.position, foot) > ARRIVE_RADIUS then
+				return false, foot
+			elseif foot then
+				route = {}
+				for index = #down - 1, 1, -1 do
+					table.insert(route, down[index])
+				end
+				table.insert(route, goal)
+			end
+		else
+			return false, goal
+		end
+		if not route then -- tường bị vây kín, không có lối lên xuống
+			unit.marching = nil
+			setState(unit, "Idle")
+			return true
+		end
+		unit.route = route
+	end
+	local point = unit.route[1]
+	while point and flatDistance(unit.position, point) < CLIMB_RADIUS do
+		table.remove(unit.route, 1)
+		point = unit.route[1]
+	end
+	if not point or moveToward(unit, point, dt) then
+		unit.route = nil
+		unit.path, unit.repathIn = nil, 0 -- đường cũ tính từ trước khi leo
+	end
+	return true
+end
+
 local function stepAlly(unit, dt)
 	local config = unit.config
+	local homeOnWall = wallTopAt(unit, unit.home) > 0
 	unit.retarget = unit.retarget - dt
 	if unit.retarget <= 0 then
 		unit.retarget = RETARGET_TIME
 		-- Ưu tiên địch trong tầm đánh, sau đó là địch gần nhất quanh điểm tập kết.
 		unit.targetUnit = CombatAI.GetNearest("Enemy", unit.position, unit.range)
-		if not unit.targetUnit and not unit.marching then
+		if not unit.targetUnit and not unit.marching and not homeOnWall then -- lính gác tường không rời tường
 			local near = CombatAI.GetNearest("Enemy", unit.position, config.aggro)
 			-- Không đuổi quá xa vị trí đóng quân, để giữ đội hình.
 			if near and flatDistance(near.position, unit.home) <= config.aggro then
@@ -3147,7 +3894,7 @@ local function stepAlly(unit, dt)
 	end
 
 	local target = unit.targetUnit
-	if target and not target.alive then
+	if target and (not target.alive or homeOnWall and flatDistance(unit.position, target.position) > unit.range) then
 		target = nil
 	end
 	if target and flatDistance(unit.position, target.position) <= unit.range then
@@ -3156,11 +3903,20 @@ local function stepAlly(unit, dt)
 	end
 
 	local goal = target and target.position or unit.home
-	if not target and flatDistance(unit.position, goal) < 1.5 then
+	local onWall, goalOnWall = unit.lift > 0, not target and homeOnWall
+	if not target and onWall == goalOnWall and flatDistance(unit.position, goal) < ARRIVE_RADIUS then
 		unit.marching = nil
+		unit.route = nil
 		unit.facing = unit.homeFacing or unit.facing
 		setState(unit, "Idle")
 		return
+	end
+	if onWall or goalOnWall or unit.route then
+		local done
+		done, goal = stepClimb(unit, goal, onWall, goalOnWall, dt)
+		if done then
+			return
+		end
 	end
 	unit.repathIn = unit.repathIn - dt
 	if unit.repathIn <= 0 then
@@ -3181,6 +3937,16 @@ end
 ------------------------------------------------------------------ Vòng lặp
 
 function CombatAI.Step(dt)
+	auraIn = auraIn - dt
+	if auraIn <= 0 then
+		auraIn = AURA_TIME
+		refreshAuras()
+	end
+	for _, list in pairs(CombatAI.Units) do
+		for _, unit in ipairs(list) do
+			stepStatus(unit, dt)
+		end
+	end
 	for _, unit in ipairs(table.clone(CombatAI.Units.Enemy)) do
 		if unit.alive then
 			unit.cooldown = math.max(0, unit.cooldown - dt)
@@ -3193,9 +3959,10 @@ function CombatAI.Step(dt)
 			stepAlly(unit, dt)
 		end
 	end
+	resolveBodies()
 	for _, list in pairs(CombatAI.Units) do
-		separate(list, dt)
 		for _, unit in ipairs(list) do
+			unit.lift = wallTopAt(unit, unit.position)
 			syncTransform(unit)
 		end
 	end
@@ -3211,12 +3978,13 @@ return CombatAI
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX44"><Properties>
+<Item class="ModuleScript" referent="RBX45"><Properties>
 <string name="Name">CommanderServer</string>
-<ProtectedString name="Source"><![CDATA[-- Chỉ huy: mỗi người chơi có một, hồi sinh khi ngã xuống, có 10 cấp và 2 kỹ năng.
+<ProtectedString name="Source"><![CDATA[-- Chỉ huy: mỗi người chơi có một, hồi sinh khi ngã xuống, có 10 cấp và 2 kỹ năng. Kỹ năng của anh hùng cũng ở đây.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Buffs = require(script.Parent.Buffs)
 local CombatAI = require(script.Parent.CombatAI)
@@ -3226,6 +3994,8 @@ local Effects = require(script.Parent.Effects)
 local CommanderServer = {}
 
 local commanders = {} -- [player] = { unit, respawnIn }
+local storms = {} -- các trận mưa thiên thạch đang rơi: { clock, meteors = { { at, position, shown } } }
+local random = Random.new()
 
 local function spawnCommander(player)
 	local ring = GameConfig.KEEP_RESERVED_CELLS * GameConfig.GRID_SIZE
@@ -3242,12 +4012,19 @@ function CommanderServer.Get(player)
 	return unit and unit.alive and unit or nil
 end
 
--- Bắt đầu trận mới cho một người chơi (các đơn vị cũ đã được dọn trước đó).
-function CommanderServer.ResetPlayer(player)
-	player:SetAttribute("CommanderLevel", 1)
+function CommanderServer.ResetCooldowns(player)
 	for _, name in ipairs(GameConfig.SkillOrder) do
 		player:SetAttribute(name .. "ReadyAt", 0)
 	end
+	for _, name in ipairs(GameConfig.HeroSkillOrder) do
+		player:SetAttribute(name .. "ReadyAt", 0)
+	end
+end
+
+-- Bắt đầu trận mới cho một người chơi (các đơn vị cũ đã được dọn trước đó).
+function CommanderServer.ResetPlayer(player)
+	player:SetAttribute("CommanderLevel", 1)
+	CommanderServer.ResetCooldowns(player)
 	spawnCommander(player)
 end
 
@@ -3284,26 +4061,101 @@ function casts.Blessing(unit)
 	Effects.Play("Blessing", { position = unit.position, radius = radius })
 end
 
-function CommanderServer.UseSkill(player, name)
+function casts.HolyAura(unit)
+	local skill = GameConfig.Skills.HolyAura
+	local radius = skill.radius * GameConfig.RANGE_UNIT
+	for _, ally in ipairs(CombatAI.GetInRadius("Ally", unit.position, radius)) do
+		CombatAI.MakeInvulnerable(ally, skill.duration)
+	end
+	Effects.Play("HolyAura", { position = unit.position, radius = radius })
+end
+
+function casts.ShieldWall(unit)
+	CombatAI.RaiseBarrier(unit, GameConfig.Skills.ShieldWall)
+	Effects.Play("ShieldWall", { position = unit.position })
+end
+
+-- Các viên rơi rải rác trong hình tròn rộng `width` quanh điểm chỉ định.
+function casts.Meteor(_, point)
+	local skill = GameConfig.Skills.Meteor
+	local radius = skill.width * GameConfig.RANGE_UNIT / 2
+	local meteors = {}
+	for index = 1, skill.count do
+		local angle, distance = random:NextNumber(0, 2 * math.pi), radius * math.sqrt(random:NextNumber(0, 1))
+		table.insert(meteors, {
+			at = skill.fall + skill.duration * (index - 1) / skill.count,
+			position = Vector3.new(point.X + math.cos(angle) * distance, 0, point.Z + math.sin(angle) * distance),
+		})
+	end
+	table.insert(storms, { clock = 0, meteors = meteors })
+	Effects.Play("MeteorStorm", { position = point, radius = radius, duration = skill.duration + skill.fall })
+end
+
+local function stepStorms(dt)
+	local skill = GameConfig.Skills.Meteor
+	local splash = skill.splash * GameConfig.RANGE_UNIT
+	for index = #storms, 1, -1 do
+		local storm = storms[index]
+		storm.clock = storm.clock + dt
+		for _, meteor in ipairs(storm.meteors) do
+			if not meteor.shown and storm.clock >= meteor.at - skill.fall then
+				meteor.shown = true
+				Effects.Play("Meteor", { position = meteor.position, radius = splash, time = skill.fall })
+			end
+		end
+		while storm.meteors[1] and storm.clock >= storm.meteors[1].at do
+			local meteor = table.remove(storm.meteors, 1)
+			CombatAI.DamageArea("Enemy", meteor.position, splash, skill.damage * Buffs.UnitDamage("Hero"), skill.knockback, "Spell")
+		end
+		if #storm.meteors == 0 then
+			table.remove(storms, index)
+		end
+	end
+end
+
+-- Nơi thi triển hợp lệ trong bản đồ, nil nếu không.
+local function validTarget(point)
+	local limit = GameConfig.MAP_HALF_CELLS * GameConfig.GRID_SIZE
+	if typeof(point) ~= "Vector3" or not (math.abs(point.X) <= limit and math.abs(point.Z) <= limit) then
+		return nil
+	end
+	return Vector3.new(point.X, 0, point.Z)
+end
+
+-- point: nơi thi triển, chỉ cần cho kỹ năng `targeted`.
+function CommanderServer.UseSkill(player, name, point)
 	local cast = type(name) == "string" and casts[name]
 	if not cast then
 		return false, "Kỹ năng không tồn tại"
 	end
-	local unit = CommanderServer.Get(player)
+	local hero = GameConfig.Skills[name].hero
+	local unit
+	if hero then
+		unit = CombatAI.FindOwned(player, hero)
+	else
+		unit = CommanderServer.Get(player)
+	end
 	if not unit then
-		return false, "Chỉ huy đang hồi sinh"
+		return false, hero and "Cần có " .. UnitConfig.Types[hero].displayName .. " trên chiến trường" or "Chỉ huy đang hồi sinh"
 	end
 	local now = workspace:GetServerTimeNow()
 	if now < (player:GetAttribute(name .. "ReadyAt") or 0) then
 		return false, GameConfig.Skills[name].displayName .. " đang hồi"
 	end
+	if GameConfig.Skills[name].targeted then
+		point = validTarget(point)
+		if not point then
+			return false, "Hãy chọn nơi thi triển trong bản đồ"
+		end
+	end
 	local level = player:GetAttribute("CommanderLevel") or 1
 	player:SetAttribute(name .. "ReadyAt", now + GameConfig.SkillCooldown(name, level))
-	cast(unit)
+	cast(unit, point)
 	return true
 end
 
 function CommanderServer.Step(dt)
+	stepStorms(dt)
 	for player, entry in pairs(table.clone(commanders)) do
 		if not entry.unit.alive then
 			if not entry.respawnIn then
@@ -3321,6 +4173,7 @@ end
 
 function CommanderServer.Clear()
 	commanders = {}
+	storms = {}
 end
 
 function CommanderServer.RemovePlayer(player)
@@ -3335,7 +4188,7 @@ return CommanderServer
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX45"><Properties>
+<Item class="ModuleScript" referent="RBX46"><Properties>
 <string name="Name">DataManager</string>
 <ProtectedString name="Source"><![CDATA[-- Lưu thành tích bằng DataStoreService: đêm cao nhất đã sống sót, số lần thắng, số địch đã diệt.
 -- Nếu đọc dữ liệu thất bại thì KHÔNG ghi đè, tránh mất tiến trình của người chơi.
@@ -3343,7 +4196,9 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 
-local DataManager = {}
+local DataManager = {
+	RecordingPaused = false, -- DebugServer bật: không ghi thêm thành tích, dữ liệu cũ vẫn giữ nguyên
+}
 
 local MAX_ATTEMPTS = 3
 local profiles = {} -- [player] = { data, loaded }
@@ -3445,14 +4300,14 @@ end
 
 function DataManager.AddKill(player)
 	local profile = profiles[player]
-	if profile then
+	if profile and not DataManager.RecordingPaused then
 		profile.data.kills = profile.data.kills + 1
 	end
 end
 
 function DataManager.RecordNight(player, night)
 	local profile = profiles[player]
-	if profile and night > profile.data.bestNight then
+	if profile and not DataManager.RecordingPaused and night > profile.data.bestNight then
 		profile.data.bestNight = night
 		publish(player)
 	end
@@ -3460,7 +4315,7 @@ end
 
 function DataManager.RecordWin(player)
 	local profile = profiles[player]
-	if profile then
+	if profile and not DataManager.RecordingPaused then
 		profile.data.wins = profile.data.wins + 1
 		publish(player)
 	end
@@ -3470,7 +4325,205 @@ return DataManager
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX46"><Properties>
+<Item class="ModuleScript" referent="RBX47"><Properties>
+<string name="Name">DebugServer</string>
+<ProtectedString name="Source"><![CDATA[-- Lệnh debug để tự chơi thử trong Studio: tài nguyên, nhảy đêm, gọi địch, tốc độ.
+-- Chỉ hoạt động trong Studio. Ngoài Studio, Remote "Debug" không được tạo và mọi lệnh bị từ chối.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
+local WaveConfig = require(ReplicatedStorage.Configs.WaveConfig)
+local CastleServer = require(script.Parent.CastleServer)
+local CombatAI = require(script.Parent.CombatAI)
+local CommanderServer = require(script.Parent.CommanderServer)
+local DataManager = require(script.Parent.DataManager)
+local EconomyManager = require(script.Parent.EconomyManager)
+local Effects = require(script.Parent.Effects)
+
+local DebugServer = {
+	Speed = 1, -- số lần nhanh hơn bình thường
+	FreezeDay = false, -- dừng đếm giờ ban ngày
+	NoCooldown = false, -- kỹ năng luôn sẵn sàng
+}
+
+local GameState = ReplicatedStorage:WaitForChild("GameState")
+local MAX_GOLD_STEP = 100000
+local MAX_ENEMIES = 300 -- tổng số địch cùng lúc, để không làm treo Studio
+local SPEEDS = { [1] = true, [2] = true, [4] = true }
+local match = nil -- hàm điều khiển trận do GameManager cung cấp
+
+local function publish()
+	GameState:SetAttribute("DebugSpeed", DebugServer.Speed)
+	GameState:SetAttribute("DebugFreezeDay", DebugServer.FreezeDay)
+	GameState:SetAttribute("DebugNoCooldown", DebugServer.NoCooldown)
+	GameState:SetAttribute("DebugInvincible", CastleServer.Invincible)
+end
+
+local function isInteger(value, min, max)
+	return type(value) == "number" and value >= min and value <= max and math.floor(value) == value
+end
+
+local function removeEnemies()
+	for _, unit in ipairs(table.clone(CombatAI.Units.Enemy)) do
+		CombatAI.Remove(unit)
+	end
+end
+
+---------------------------------------------------------------- Lệnh dùng được mọi lúc
+
+local toggles = {}
+
+function toggles.Speed(_, speed)
+	if not SPEEDS[speed] then
+		return false, "Tốc độ không hợp lệ"
+	end
+	DebugServer.Speed = speed
+	return true
+end
+
+function toggles.FreezeDay()
+	DebugServer.FreezeDay = not DebugServer.FreezeDay
+	return true
+end
+
+function toggles.NoCooldown()
+	DebugServer.NoCooldown = not DebugServer.NoCooldown
+	return true
+end
+
+function toggles.Invincible()
+	CastleServer.Invincible = not CastleServer.Invincible
+	return true
+end
+
+---------------------------------------------------------------- Lệnh cần đang trong trận
+
+local commands = {}
+
+function commands.Gold(player, amount)
+	if not isInteger(amount, 1, MAX_GOLD_STEP) then
+		return false, "Số vàng không hợp lệ"
+	end
+	EconomyManager.Add(player, amount)
+	return true
+end
+
+function commands.MaxCastle()
+	CastleServer.SetLevel(#GameConfig.Castle)
+	return true
+end
+
+function commands.MaxCommander(player)
+	player:SetAttribute("CommanderLevel", GameConfig.Commander.maxLevel)
+	return true
+end
+
+-- Về ban ngày ngay trước đêm `night`, bỏ đêm đang đánh dở.
+function commands.JumpToNight(_, night)
+	if not isInteger(night, 1, WaveConfig.TOTAL_NIGHTS) then
+		return false, "Đêm không hợp lệ"
+	end
+	removeEnemies()
+	match.JumpToNight(night)
+	return true
+end
+
+-- Bỏ hết địch còn lại; vòng lặp chính thấy hết địch sẽ tính là qua đêm.
+function commands.WinNight()
+	if match.Phase() ~= "Wave" then
+		return false, "Chỉ dùng được trong đêm"
+	end
+	match.CancelSpawns()
+	removeEnemies()
+	return true
+end
+
+-- Hạ mọi địch đang có trên sân như khi quân ta giết, nên vẫn có vàng.
+function commands.KillEnemies()
+	for _, unit in ipairs(table.clone(CombatAI.Units.Enemy)) do
+		CombatAI.Damage(unit, unit.maxHealth * 1000)
+	end
+	return true
+end
+
+function commands.Spawn(_, typeName, count, gate)
+	local cell = GameConfig.SPAWN_CELLS[gate]
+	if type(typeName) ~= "string" or not ReplicatedStorage.Assets.Units:FindFirstChild("Enemy_" .. typeName) then
+		return false, "Loại địch không hợp lệ"
+	end
+	if not cell or not isInteger(count, 1, 50) then
+		return false, "Yêu cầu không hợp lệ"
+	end
+	if #CombatAI.Units.Enemy + count > MAX_ENEMIES then
+		return false, "Đã quá " .. MAX_ENEMIES .. " địch trên sân"
+	end
+	-- Cùng sức mạnh với địch của đêm hiện tại, hoặc đêm sắp tới nếu đang là ban ngày.
+	local scale = WaveConfig.Strength(match.CombatNight())
+	for index = 0, count - 1 do
+		local position = Vector3.new(
+			cell.x * GameConfig.GRID_SIZE + (index % 5 - 2) * 2.5,
+			0,
+			cell.z * GameConfig.GRID_SIZE + (math.floor(index / 5) % 5 - 2) * 2.5
+		)
+		CombatAI.Spawn("Enemy", typeName, position, { healthScale = scale, damageScale = scale })
+	end
+	if UnitConfig.Types[typeName].boss then
+		Effects.Play("BossRoar", { position = Vector3.new(cell.x * GameConfig.GRID_SIZE, 0, cell.z * GameConfig.GRID_SIZE) })
+	end
+	return true
+end
+
+---------------------------------------------------------------- Giao tiếp với GameManager
+
+function DebugServer.Handle(player, name, ...)
+	if not RunService:IsStudio() then
+		return false, "Debug chỉ dùng được trong Studio"
+	end
+	local toggle = type(name) == "string" and toggles[name]
+	local command = type(name) == "string" and commands[name]
+	if not toggle and not command then
+		return false, "Lệnh debug không tồn tại"
+	end
+	if command and match.Phase() ~= "Build" and match.Phase() ~= "Wave" then
+		return false, "Trận đấu chưa bắt đầu"
+	end
+	local ok, message = (toggle or command)(player, ...)
+	if ok and not DataManager.RecordingPaused then
+		-- Từ đây tới khi bấm Stop, thành tích không còn là thật nên không ghi nữa.
+		DataManager.RecordingPaused = true
+		Effects.NotifyAll("🛠 Đã dùng debug: lần chạy này không ghi kỷ lục")
+	end
+	publish()
+	return ok, message
+end
+
+-- Trả về Remote để GameManager nối vào Handle, hoặc nil nếu không chạy trong Studio.
+function DebugServer.Setup(matchControls)
+	if not RunService:IsStudio() then
+		return nil
+	end
+	match = matchControls
+	publish()
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "Debug"
+	remote.Parent = ReplicatedStorage:WaitForChild("Remotes")
+	return remote
+end
+
+function DebugServer.Step(players)
+	if DebugServer.NoCooldown then
+		for _, player in ipairs(players) do
+			CommanderServer.ResetCooldowns(player)
+		end
+	end
+end
+
+return DebugServer
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX48"><Properties>
 <string name="Name">EconomyManager</string>
 <ProtectedString name="Source"><![CDATA[-- Toàn bộ việc cộng/trừ vàng nằm ở server. Vàng lưu trong leaderstats.Gold.
 local Players = game:GetService("Players")
@@ -3561,7 +4614,7 @@ return EconomyManager
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX47"><Properties>
+<Item class="ModuleScript" referent="RBX49"><Properties>
 <string name="Name">Effects</string>
 <ProtectedString name="Source"><![CDATA[-- Gửi hiệu ứng hình ảnh/âm thanh và thông báo cho client. Không ảnh hưởng logic game.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -3585,7 +4638,7 @@ return Effects
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="Script" referent="RBX48"><Properties>
+<Item class="Script" referent="RBX50"><Properties>
 <string name="Name">GameManager</string>
 <ProtectedString name="Source"><![CDATA[-- Điểm khởi động của server: dựng map, nhận Remote và điều phối trạng thái
 -- Menu -> Build (ban ngày) -> Wave (ban đêm) -> (Build ...) -> Win / Lose.
@@ -3605,6 +4658,7 @@ local CastleServer = require(Modules.CastleServer)
 local CombatAI = require(Modules.CombatAI)
 local CommanderServer = require(Modules.CommanderServer)
 local DataManager = require(Modules.DataManager)
+local DebugServer = require(Modules.DebugServer)
 local EconomyManager = require(Modules.EconomyManager)
 local Effects = require(Modules.Effects)
 local MapBuilder = require(Modules.MapBuilder)
@@ -3633,6 +4687,9 @@ local function publish()
 	GameState:SetAttribute("TotalNights", WaveConfig.TOTAL_NIGHTS)
 	GameState:SetAttribute("TimeLeft", math.ceil(timeLeft))
 	GameState:SetAttribute("EnemiesLeft", phase == "Wave" and WaveManager.Remaining() or 0)
+	local wave, nextWaveIn = WaveManager.Progress()
+	GameState:SetAttribute("Wave", wave)
+	GameState:SetAttribute("NextWaveIn", math.ceil(nextWaveIn))
 	GameState:SetAttribute("ArmyCap", ArmyServer.Cap())
 	GameState:SetAttribute("Phase", phase)
 end
@@ -3761,7 +4818,9 @@ CombatAI.EnemyKilled:Connect(function(unit)
 end)
 
 CombatAI.AllyDied:Connect(function(unit)
-	if unit.owner and unit.config.cost then -- không tính chỉ huy
+	if unit.owner and unit.config.hero then
+		Effects.Notify(unit.owner, unit.config.displayName .. " đã ngã xuống, có thể triệu hồi lại", true)
+	elseif unit.owner and unit.config.cost then -- không tính chỉ huy
 		losses[unit.owner] = (losses[unit.owner] or 0) + 1
 	end
 end)
@@ -3811,6 +4870,7 @@ end))
 bind(Remotes.UpgradeCastle, whilePlaying(CastleServer.Upgrade))
 bind(Remotes.BuyUnit, whilePlaying(ArmyServer.Buy))
 bind(Remotes.MoveUnits, whilePlaying(ArmyServer.Move))
+bind(Remotes.FormUnits, whilePlaying(ArmyServer.Form))
 bind(Remotes.FaceUnits, whilePlaying(ArmyServer.Face))
 bind(Remotes.RallyArmy, whilePlaying(ArmyServer.Rally))
 bind(Remotes.DismissUnits, whilePlaying(function(player, models)
@@ -3843,6 +4903,26 @@ bind(Remotes.StartGame, function()
 	startGame()
 	return true
 end)
+
+-- Bảng Debug, chỉ có trong Studio.
+local debugRemote = DebugServer.Setup({
+	Phase = function()
+		return phase
+	end,
+	CombatNight = function()
+		return phase == "Wave" and night or night + 1
+	end,
+	CancelSpawns = WaveManager.Cancel,
+	JumpToNight = function(target)
+		WaveManager.Cancel()
+		CombatAI.ReturnHome()
+		night = target - 1
+		enterBuild(GameConfig.BUILD_TIME)
+	end,
+})
+if debugRemote then
+	bind(debugRemote, DebugServer.Handle)
+end
 
 ---------------------------------------------------------------- Người chơi
 
@@ -3886,6 +4966,7 @@ local function step(dt)
 	if not isPlaying() then
 		return
 	end
+	DebugServer.Step(Players:GetPlayers())
 	EconomyManager.StepIncome(dt, BuildingServer.Buildings)
 	Buffs.Step(dt)
 	CommanderServer.Step(dt)
@@ -3895,13 +4976,15 @@ local function step(dt)
 	CombatAI.Step(dt)
 	TowerAI.Step(dt)
 
-	if phase == "Build" then
-		timeLeft = timeLeft - dt
+	if CastleServer.Health <= 0 then -- xét cả ban ngày, vì bảng Debug gọi được địch vào ban ngày
+		finish("Lose")
+	elseif phase == "Build" then
+		if not DebugServer.FreezeDay then
+			timeLeft = timeLeft - dt
+		end
 		if timeLeft <= 0 then
 			startNight()
 		end
-	elseif CastleServer.Health <= 0 then
-		finish("Lose")
 	elseif WaveManager.Remaining() == 0 then
 		surviveNight()
 	end
@@ -3916,7 +4999,8 @@ RunService.Heartbeat:Connect(function(dt)
 		table.clear(requestCounts)
 	end
 	-- Bước cố định 20 lần/giây; giới hạn để không dồn bước khi server bị giật.
-	accumulator = math.min(accumulator + dt, GameConfig.AI_STEP * 4)
+	local speed = DebugServer.Speed
+	accumulator = math.min(accumulator + dt * speed, GameConfig.AI_STEP * 4 * speed)
 	local stepped = false
 	while accumulator >= GameConfig.AI_STEP do
 		accumulator = accumulator - GameConfig.AI_STEP
@@ -3932,7 +5016,7 @@ publish()
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX49"><Properties>
+<Item class="ModuleScript" referent="RBX51"><Properties>
 <string name="Name">MapBuilder</string>
 <ProtectedString name="Source"><![CDATA[-- Dựng bản đồ, Lâu Đài, trại địch và cây cỏ trong Workspace khi server khởi động.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4343,10 +5427,10 @@ return MapBuilder
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX50"><Properties>
+<Item class="ModuleScript" referent="RBX52"><Properties>
 <string name="Name">Navigation</string>
-<ProtectedString name="Source"><![CDATA[-- Tìm đường: đi thẳng nếu không vướng, ngược lại dùng PathfindingService.
--- Kết quả được cache theo (đội, ô xuất phát, ô đích, phiên bản lưới) để cả đoàn địch dùng chung.
+<ProtectedString name="Source"><![CDATA[-- Tìm đường cho quân ta: đi thẳng nếu không vướng, ngược lại dùng PathfindingService. Địch luôn đi thẳng nên không cần.
+-- Kết quả được cache theo (ô xuất phát, ô đích, phiên bản lưới) để cả nhóm dùng chung.
 local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
@@ -4357,27 +5441,21 @@ local Navigation = {}
 local CACHE_SECONDS = 2 -- lưới điều hướng của Roblox cập nhật trễ, không nên giữ kết quả quá lâu
 local CLEARANCE = 1.2
 
-local AGENTS = {
-	Enemy = {
-		AgentRadius = 1, AgentHeight = 5, AgentCanJump = false, AgentCanClimb = false,
-		WaypointSpacing = 6, Costs = { Gate = math.huge },
-	},
-	Ally = {
-		AgentRadius = 1, AgentHeight = 5, AgentCanJump = false, AgentCanClimb = false,
-		WaypointSpacing = 6, Costs = { Gate = 1 },
-	},
+local AGENT = {
+	AgentRadius = 1, AgentHeight = 5, AgentCanJump = false, AgentCanClimb = false,
+	WaypointSpacing = 6, Costs = { Gate = 1 },
 }
 
 local cache = {}
 local cacheVersion = -1
 
-local function blockedAt(x, z, team)
+local function blockedAt(x, z)
 	local cx, cz = GridUtil.ToCell(x, z)
-	return GridUtil.IsKeepCell(cx, cz) or BuildingServer.GetBlocker(cx, cz, team) ~= nil
+	return GridUtil.IsKeepCell(cx, cz) or BuildingServer.GetBlocker(cx, cz, "Ally") ~= nil
 end
 
 -- Đường thẳng (có bề rộng) giữa hai điểm có bị chặn không.
-function Navigation.IsLineClear(from, to, team)
+local function isLineClear(from, to)
 	local dx, dz = to.X - from.X, to.Z - from.Z
 	local distance = math.sqrt(dx * dx + dz * dz)
 	if distance < 0.01 then
@@ -4388,17 +5466,17 @@ function Navigation.IsLineClear(from, to, team)
 	for i = 0, steps do
 		local t = distance * i / steps
 		local x, z = from.X + ux * t, from.Z + uz * t
-		if blockedAt(x, z, team)
-			or blockedAt(x - uz * CLEARANCE, z + ux * CLEARANCE, team)
-			or blockedAt(x + uz * CLEARANCE, z - ux * CLEARANCE, team) then
+		if blockedAt(x, z)
+			or blockedAt(x - uz * CLEARANCE, z + ux * CLEARANCE)
+			or blockedAt(x + uz * CLEARANCE, z - ux * CLEARANCE) then
 			return false
 		end
 	end
 	return true
 end
 
-local function compute(from, to, team)
-	local path = PathfindingService:CreatePath(AGENTS[team])
+local function compute(from, to)
+	local path = PathfindingService:CreatePath(AGENT)
 	local ok, err = pcall(function()
 		path:ComputeAsync(from + Vector3.new(0, 1, 0), to + Vector3.new(0, 1, 0))
 	end)
@@ -4422,8 +5500,8 @@ local function compute(from, to, team)
 end
 
 -- callback(points | nil): nil nghĩa là NoPath (bị bịt kín). Có thể gọi lại ngay lập tức.
-function Navigation.Request(from, to, team, callback)
-	if Navigation.IsLineClear(from, to, team) then
+function Navigation.Request(from, to, callback)
+	if isLineClear(from, to) then
 		callback({ to })
 		return
 	end
@@ -4434,7 +5512,7 @@ function Navigation.Request(from, to, team, callback)
 	end
 	local fx, fz = GridUtil.ToCell(from.X, from.Z)
 	local tx, tz = GridUtil.ToCell(to.X, to.Z)
-	local key = team .. GridUtil.Key(fx, fz) .. ":" .. GridUtil.Key(tx, tz)
+	local key = GridUtil.Key(fx, fz) .. ":" .. GridUtil.Key(tx, tz)
 	local entry = cache[key]
 	if entry and os.clock() - entry.time < CACHE_SECONDS then
 		if entry.waiting then
@@ -4448,7 +5526,7 @@ function Navigation.Request(from, to, team, callback)
 	entry = { time = os.clock(), waiting = { callback } }
 	cache[key] = entry
 	task.spawn(function()
-		local points = compute(from, to, team)
+		local points = compute(from, to)
 		local waiting = entry.waiting
 		entry.points = points
 		entry.waiting = nil
@@ -4458,11 +5536,62 @@ function Navigation.Request(from, to, team, callback)
 	end)
 end
 
+local STEPS = { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } }
+
+-- Đường đi trên mặt tường, bắt đầu từ ô tường chứa `from`: tới ô tường chứa `to`, hoặc xuống ô đất trống
+-- gần nhất nếu không có `to`. Trả về tâm các ô sẽ đi qua (không gồm ô đầu), nil nếu tường không nối tới đó.
+function Navigation.WallRoute(from, to)
+	local sx, sz = GridUtil.ToCell(from.X, from.Z)
+	local gx, gz
+	if to then
+		gx, gz = GridUtil.ToCell(to.X, to.Z)
+		if gx == sx and gz == sz then
+			return {}
+		end
+	end
+	local function trace(node)
+		local points = {}
+		while node.parent do
+			table.insert(points, 1, GridUtil.CenterOf(node.x, node.z, 1))
+			node = node.parent
+		end
+		return points
+	end
+	local queue, head = { { x = sx, z = sz } }, 1
+	local seen = { [GridUtil.Key(sx, sz)] = true }
+	while queue[head] do
+		local node = queue[head]
+		head = head + 1
+		local ground = nil -- xuống phía gần Lâu Đài nhất, tức là phía trong thành
+		for _, step in ipairs(STEPS) do
+			local x, z = node.x + step.x, node.z + step.z
+			local key = GridUtil.Key(x, z)
+			if not seen[key] then
+				seen[key] = true
+				local nextNode = { x = x, z = z, parent = node }
+				if BuildingServer.GetWallTop(x, z) then
+					if x == gx and z == gz then
+						return trace(nextNode)
+					end
+					table.insert(queue, nextNode)
+				elseif not to and not GridUtil.IsKeepCell(x, z) and not BuildingServer.GetBlocker(x, z, "Enemy")
+					and (not ground or x * x + z * z < ground.x * ground.x + ground.z * ground.z) then
+					ground = nextNode
+				end
+			end
+		end
+		if ground then
+			return trace(ground)
+		end
+	end
+	return nil
+end
+
 return Navigation
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX51"><Properties>
+<Item class="ModuleScript" referent="RBX53"><Properties>
 <string name="Name">Shapes</string>
 <ProtectedString name="Source"><![CDATA[-- Các khối hình trơn dùng để dựng model: hộp, trụ đứng, cầu, elip, nón, chóp, mái dốc, đầu nhân vật.
 -- Mọi hàm trả về Part đã neo. cframe là tâm khối, trừ Cone (tâm đáy).
@@ -4565,7 +5694,7 @@ return Shapes
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX52"><Properties>
+<Item class="ModuleScript" referent="RBX54"><Properties>
 <string name="Name">TowerAI</string>
 <ProtectedString name="Source"><![CDATA[-- Tháp phòng thủ: tháp cung bắn địch gần nhất, máy bắn đá ném vào chỗ đông địch nhất.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4659,9 +5788,9 @@ return TowerAI
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX53"><Properties>
+<Item class="ModuleScript" referent="RBX55"><Properties>
 <string name="Name">WaveManager</string>
-<ProtectedString name="Source"><![CDATA[-- Đưa quân địch ra khỏi trại theo WaveConfig. Dùng hàng đợi theo thời gian nên hủy được bất cứ lúc nào.
+<ProtectedString name="Source"><![CDATA[-- Đưa quân địch ra khỏi trại theo từng đợt trong WaveConfig. Dùng hàng đợi theo thời gian nên hủy được bất cứ lúc nào.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
@@ -4672,29 +5801,33 @@ local Effects = require(script.Parent.Effects)
 
 local WaveManager = {}
 
-local MAX_SPAWN_TIME = 40 -- cả đêm ra quân trong tối đa 40 giây
+local MAX_SPAWN_TIME = 15 -- một đợt ra quân trong tối đa 15 giây
 local MOP_UP_COUNT = 6 -- còn chừng này địch thì quân ta tự truy kích
 local queue = {} -- { time, unit, gate } sắp theo thời gian, lấy từ `head`
 local head = 1
 local clock = 0
+local wave = 0 -- đợt đang diễn ra
 local healthScale, damageScale = 1, 1
 local random = Random.new()
 
 function WaveManager.StartNight(night, gates)
-	local soldiers, siege = WaveConfig.Compose(night)
-	local scale = WaveConfig.Multiplier(night)
+	local scale = WaveConfig.Strength(night)
 	local extraPlayers = math.max(0, #Players:GetPlayers() - 1)
 	healthScale = scale * (1 + GameConfig.EXTRA_PLAYER_HEALTH * extraPlayers)
 	damageScale = scale
 
 	WaveManager.Cancel()
 	clock = 0
-	local interval = math.min(1.2, MAX_SPAWN_TIME / #soldiers)
-	for index, unit in ipairs(soldiers) do
-		table.insert(queue, { time = (index - 1) * interval, unit = unit, gate = gates[(index - 1) % #gates + 1] })
-	end
-	for index, unit in ipairs(siege) do
-		table.insert(queue, { time = 3 + index * 3, unit = unit, gate = gates[(index - 1) % #gates + 1] })
+	wave = 1
+	for number, group in ipairs(WaveConfig.Waves(night)) do
+		local start = (number - 1) * WaveConfig.WAVE_INTERVAL
+		local interval = math.min(1.2, MAX_SPAWN_TIME / #group.soldiers)
+		for index, unit in ipairs(group.soldiers) do
+			table.insert(queue, { time = start + (index - 1) * interval, unit = unit, gate = gates[(index - 1) % #gates + 1] })
+		end
+		for index, unit in ipairs(group.siege) do
+			table.insert(queue, { time = start + 3 + index * 3, unit = unit, gate = gates[(index - 1) % #gates + 1] })
+		end
 	end
 	table.sort(queue, function(a, b)
 		return a.time < b.time
@@ -4708,6 +5841,11 @@ end
 
 function WaveManager.Step(dt)
 	clock = clock + dt
+	if wave > 0 and wave < WaveConfig.WAVES_PER_NIGHT and head <= #queue and clock >= wave * WaveConfig.WAVE_INTERVAL then
+		wave = wave + 1
+		Effects.NotifyAll("⚔️ Đợt " .. wave .. "/" .. WaveConfig.WAVES_PER_NIGHT .. " đang kéo tới!")
+		Effects.Play("WaveStart", {})
+	end
 	while queue[head] and queue[head].time <= clock do
 		local entry = queue[head]
 		head = head + 1
@@ -4726,6 +5864,14 @@ function WaveManager.Step(dt)
 	updateMopUp()
 end
 
+-- Đợt hiện tại (0 nếu chưa vào đêm) và số giây tới đợt sau (0 nếu đã là đợt cuối).
+function WaveManager.Progress()
+	if wave == 0 or wave >= WaveConfig.WAVES_PER_NIGHT then
+		return wave, 0
+	end
+	return wave, math.max(0, wave * WaveConfig.WAVE_INTERVAL - clock)
+end
+
 function WaveManager.Remaining()
 	return #queue - head + 1 + #CombatAI.Units.Enemy
 end
@@ -4733,6 +5879,7 @@ end
 function WaveManager.Cancel()
 	table.clear(queue)
 	head = 1
+	wave = 0
 	CombatAI.MopUp = false
 end
 
@@ -4741,15 +5888,15 @@ return WaveManager
 </Properties>
 </Item>
 </Item>
-<Item class="StarterGui" referent="RBX54"><Properties>
+<Item class="StarterGui" referent="RBX56"><Properties>
 <string name="Name">StarterGui</string>
 </Properties>
-<Item class="ScreenGui" referent="RBX55"><Properties>
+<Item class="ScreenGui" referent="RBX57"><Properties>
 <string name="Name">HUD</string>
 <bool name="ResetOnSpawn">false</bool>
 <int name="DisplayOrder">2</int>
 </Properties>
-<Item class="LocalScript" referent="RBX56"><Properties>
+<Item class="LocalScript" referent="RBX58"><Properties>
 <string name="Name">HUDController</string>
 <ProtectedString name="Source"><![CDATA[-- HUD: vàng, đêm hiện tại, thời tiết, máu và nút nâng cấp Lâu Đài, thông báo, bảng bắt đầu / kết quả.
 local Players = game:GetService("Players")
@@ -4896,7 +6043,10 @@ local function refreshTop()
 			.. (GameState:GetAttribute("NextBoss") and " · 👹 Khổng Lồ" or "")
 	else
 		nightLabel.Text = "Đêm " .. night .. "/" .. total .. "  ·  " .. weather
-		previewLabel.Text = "Còn " .. (GameState:GetAttribute("EnemiesLeft") or 0) .. " địch"
+		local nextWave = GameState:GetAttribute("NextWaveIn") or 0
+		previewLabel.Text = "Đợt " .. (GameState:GetAttribute("Wave") or 0) .. "/" .. WaveConfig.WAVES_PER_NIGHT
+			.. " · còn " .. (GameState:GetAttribute("EnemiesLeft") or 0) .. " địch"
+			.. (nextWave > 0 and " · đợt sau: " .. nextWave .. " giây" or "")
 	end
 end
 
@@ -4923,7 +6073,7 @@ local function refreshGold()
 	refreshKeep()
 end
 
-for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Weather", "NextSoldiers", "NextGates", "NextSiege", "NextBoss" }) do
+for _, name in ipairs({ "Phase", "Night", "TotalNights", "TimeLeft", "EnemiesLeft", "Wave", "NextWaveIn", "Weather", "NextSoldiers", "NextGates", "NextSiege", "NextBoss" }) do
 	GameState:GetAttributeChangedSignal(name):Connect(refreshTop)
 end
 GameState:GetAttributeChangedSignal("Phase"):Connect(refreshMenu)
@@ -4964,12 +6114,12 @@ refreshMenu()
 </Properties>
 </Item>
 </Item>
-<Item class="ScreenGui" referent="RBX57"><Properties>
+<Item class="ScreenGui" referent="RBX59"><Properties>
 <string name="Name">BuildMenu</string>
 <bool name="ResetOnSpawn">false</bool>
 <int name="DisplayOrder">1</int>
 </Properties>
-<Item class="LocalScript" referent="RBX58"><Properties>
+<Item class="LocalScript" referent="RBX60"><Properties>
 <string name="Name">BuildMenuController</string>
 <ProtectedString name="Source"><![CDATA[-- Cửa hàng (công trình / quân lính), bảng chỉ huy và bảng thông tin mục đang chọn.
 local Players = game:GetService("Players")
@@ -5006,11 +6156,11 @@ end
 
 local shop = UI.Create("Frame", {
 	Name = "Shop", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8),
-	Size = UDim2.fromOffset(10 * (CARD_WIDTH + 6) + 10, BAR_HEIGHT + 34), BackgroundTransparency = 1, Parent = gui,
+	Size = UDim2.fromOffset(math.max(10, #BuildingConfig.Order, #UnitConfig.Order) * (CARD_WIDTH + 6) + 10, BAR_HEIGHT + 34), BackgroundTransparency = 1, Parent = gui,
 })
 local shopScale = UI.Create("UIScale", { Parent = shop })
 
-local cards = {} -- danh sách { button, price, cost, name, elite }
+local cards = {} -- danh sách { button, price, cost, name, elite, hero }
 local tabs = {}
 local activeTab = "Buildings"
 
@@ -5049,9 +6199,9 @@ local function createCard(bar, index, typeName, config, request)
 	})
 	UI.Label({
 		Size = UDim2.fromOffset(16, 14), Position = UDim2.fromOffset(3, 2), TextSize = 11,
-		TextColor3 = Colors.Muted, Text = tostring(index % 10), Parent = card,
+		TextColor3 = Colors.Muted, Text = index == 11 and "-" or tostring(index % 10), Parent = card,
 	})
-	table.insert(cards, { button = card, price = price, cost = cost, name = typeName, elite = config.elite })
+	table.insert(cards, { button = card, price = price, cost = cost, name = typeName, elite = config.elite, hero = config.hero })
 end
 
 local function createTab(name, label, offset, names, types, request)
@@ -5077,8 +6227,9 @@ local function createTab(name, label, offset, names, types, request)
 	end
 end
 
-createTab("Buildings", "🏰 Công trình [B]", -154, BuildingConfig.Order, BuildingConfig.Types, ClientBus.BuildRequested)
-createTab("Units", "⚔️ Quân lính [B]", 4, UnitConfig.Order, UnitConfig.Types, ClientBus.UnitRequested)
+createTab("Buildings", "🏰 Công trình [B]", -233, BuildingConfig.Order, BuildingConfig.Types, ClientBus.BuildRequested)
+createTab("Units", "⚔️ Quân lính [B]", -75, UnitConfig.Order, UnitConfig.Types, ClientBus.UnitRequested)
+createTab("Heroes", "🦸 Anh hùng [N]", 83, UnitConfig.HeroOrder, UnitConfig.Types, ClientBus.UnitRequested)
 showTab("Buildings")
 
 ---------------------------------------------------------------- Chỉ huy
@@ -5100,23 +6251,37 @@ local commanderUpgrade = wideButton(50, Colors.Good, function()
 	Remotes.UpgradeCommander:FireServer()
 end)
 local skillButtons = {}
-for index, name in ipairs(GameConfig.SkillOrder) do
-	skillButtons[name] = wideButton(50 + index * 36, Colors.Accent, function()
+-- Kỹ năng cần chỉ điểm thì vào chế độ chọn nơi thi triển, còn lại dùng ngay.
+local function requestSkill(name)
+	if GameConfig.Skills[name].targeted then
+		ClientBus.OrderRequested:Fire(name)
+	else
 		Remotes.UseSkill:FireServer(name)
+	end
+end
+local HERO_NAMES = { Paladin = "Gonbal", Archmage = "Bát Vòng", Shieldbearer = "Logard" } -- tên ngắn cho vừa nút
+local skillOrder = table.clone(GameConfig.SkillOrder)
+for _, name in ipairs(GameConfig.HeroSkillOrder) do
+	table.insert(skillOrder, name)
+end
+for index, name in ipairs(skillOrder) do
+	skillButtons[name] = wideButton(50 + index * 36, Colors.Accent, function()
+		requestSkill(name)
 	end)
 end
-local moveButton = wideButton(158, Colors.Card, function()
+local belowSkills = 86 + #skillOrder * 36
+local moveButton = wideButton(belowSkills, Colors.Card, function()
 	ClientBus.OrderRequested:Fire("Commander")
 end)
 moveButton.Text = "Điều chỉ huy [C]"
-local rallyButton = wideButton(194, Colors.Card, function()
+local rallyButton = wideButton(belowSkills + 36, Colors.Card, function()
 	ClientBus.OrderRequested:Fire("Rally")
 end)
 rallyButton.Text = "Tập hợp quân [T]"
 UI.Panel({
 	Name = "CommanderPanel", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, PANEL_BOTTOM),
-	Size = UDim2.fromOffset(206, 236), Parent = gui,
-}, { commanderTitle, armyLabel, commanderUpgrade, skillButtons.Faith, skillButtons.Blessing, moveButton, rallyButton })
+	Size = UDim2.fromOffset(206, belowSkills + 78), Parent = gui,
+}, { commanderTitle, armyLabel, commanderUpgrade, skillButtons.Faith, skillButtons.Blessing, skillButtons.HolyAura, skillButtons.Meteor, skillButtons.ShieldWall, moveButton, rallyButton })
 
 local function refreshCommander()
 	local now = workspace:GetServerTimeNow()
@@ -5131,9 +6296,13 @@ local function refreshCommander()
 	for name, button in pairs(skillButtons) do
 		local skill = GameConfig.Skills[name]
 		local left = math.ceil((player:GetAttribute(name .. "ReadyAt") or 0) - now)
-		local suffix = left > 0 and "còn " .. left .. "s" or "hồi " .. round(GameConfig.SkillCooldown(name, level)) .. "s"
+		local ready = dead <= 0
+		if skill.hero then
+			ready = player:GetAttribute("Has" .. skill.hero) == true
+		end
+		local suffix = skill.hero and not ready and "cần " .. HERO_NAMES[skill.hero] or left > 0 and "còn " .. left .. "s" or "hồi " .. round(GameConfig.SkillCooldown(name, level)) .. "s"
 		button.Text = skill.icon .. " " .. skill.displayName .. " [" .. skill.key .. "] · " .. suffix
-		button.BackgroundColor3 = left <= 0 and dead <= 0 and Colors.Accent or Colors.Card
+		button.BackgroundColor3 = left <= 0 and ready and Colors.Accent or Colors.Card
 	end
 end
 
@@ -5177,15 +6346,35 @@ local sellButton = UI.Button({
 		Remotes.SellBuilding:FireServer(selected)
 	end
 end)
+-- Chọn đội hình, chỉ hiện khi đang chọn nhiều lính.
+local INFO_HEIGHT, FORMATION_ROW = 296, 36
+local formationButtons = {}
+local function setFormation(name)
+	ClientBus.Formation = name
+	for other, button in pairs(formationButtons) do
+		button.BackgroundColor3 = other == name and Colors.Accent or Colors.Card
+	end
+	ClientBus.FormationRequested:Fire(name)
+end
+for index, name in ipairs(GameConfig.FormationOrder) do
+	local config = GameConfig.Formations[name]
+	formationButtons[name] = UI.Button({
+		Name = "Formation" .. name, Size = UDim2.new(0.5, -15, 0, 30), Position = UDim2.new((index - 1) / 2, index == 1 and 12 or 3, 0, 292),
+		TextSize = 13, BackgroundColor3 = name == ClientBus.Formation and Colors.Accent or Colors.Card,
+		Text = config.icon .. " " .. config.displayName .. " [K]",
+	}, function()
+		setFormation(name)
+	end)
+end
 local info = UI.Panel({
 	Name = "SelectionInfo", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, PANEL_BOTTOM),
-	Size = UDim2.fromOffset(264, 296), Visible = false, Parent = gui,
-}, { infoTitle, infoBody, upgradeButtons[1], upgradeButtons[2], sellButton })
+	Size = UDim2.fromOffset(264, INFO_HEIGHT), Visible = false, Parent = gui,
+}, { infoTitle, infoBody, upgradeButtons[1], upgradeButtons[2], sellButton, formationButtons.Square, formationButtons.Triangle })
 
 local BUILDING_STATS = {
 	{ "damage", "Sát thương", tostring }, { "range", "Tầm bắn", tostring }, { "interval", "Giây mỗi phát", tostring },
 	{ "splash", "Bán kính nổ", tostring },
-	{ "income", "Vàng mỗi 10 giây", tostring }, { "housing", "Giới hạn lính cộng thêm", tostring }, { "damageBonus", "Sát thương lính", percent },
+	{ "income", "Vàng mỗi " .. BuildingConfig.Types.House.incomeInterval .. " giây", tostring }, { "housing", "Giới hạn lính cộng thêm", tostring }, { "damageBonus", "Sát thương lính", percent },
 	{ "healthBonus", "Máu lính", percent }, { "attackSpeed", "Tốc độ đánh", percent },
 }
 
@@ -5259,12 +6448,16 @@ local function describeSquad()
 	if #squad == 1 then
 		local config = UnitConfig.Types[squad[1]:GetAttribute("UnitType")]
 		infoTitle.Text = config.icon .. " " .. config.displayName
-		infoBody.Text = table.concat({
+		local lines = {
 			healthLine(squad[1]),
 			"Sát thương gốc: " .. config.damage,
 			"Tầm đánh: " .. config.range,
-			config.description or "Vòng sáng là phạm vi của Ban Phước.",
-		}, "\n")
+		}
+		if config.mana then
+			table.insert(lines, "Mana: " .. (squad[1]:GetAttribute("Mana") or 0) .. " / " .. config.mana.max)
+		end
+		table.insert(lines, config.description or "Vòng sáng là phạm vi của Ban Phước.")
+		infoBody.Text = table.concat(lines, "\n")
 	else
 		-- Đếm theo loại, đúng thứ tự cửa hàng.
 		local counts = {}
@@ -5275,6 +6468,11 @@ local function describeSquad()
 		local lines = {}
 		if counts.Commander then
 			table.insert(lines, "👑 Chỉ Huy")
+		end
+		for _, name in ipairs(UnitConfig.HeroOrder) do
+			if counts[name] then
+				table.insert(lines, UnitConfig.Types[name].icon .. " " .. UnitConfig.Types[name].displayName)
+			end
 		end
 		for _, name in ipairs(UnitConfig.Order) do
 			if counts[name] then
@@ -5296,6 +6494,10 @@ end
 
 function refreshInfo()
 	info.Visible = selected ~= nil or #squad > 0
+	info.Size = UDim2.fromOffset(264, INFO_HEIGHT + (#squad > 1 and FORMATION_ROW or 0))
+	for _, button in pairs(formationButtons) do
+		button.Visible = #squad > 1
+	end
 	upgradeButtons[1].Visible = false
 	upgradeButtons[2].Visible = false
 	table.clear(choices)
@@ -5331,16 +6533,23 @@ local function refreshCards()
 	for _, card in ipairs(cards) do
 		local locked = card.elite and not eliteOpen
 		card.price.Text = locked and "🔒 Cấp " .. GameConfig.ELITE_CASTLE_LEVEL or tostring(card.cost)
+		if card.hero then
+			locked = player:GetAttribute("Has" .. card.name) == true
+			card.price.Text = locked and "Đã có" or tostring(card.cost)
+		end
 		card.price.TextColor3 = not locked and gold.Value >= card.cost and Colors.Gold or Colors.Bad
 	end
 	refreshInfo()
 end
 gold:GetPropertyChangedSignal("Value"):Connect(refreshCards)
 keep:GetAttributeChangedSignal("Level"):Connect(refreshCards)
+for _, name in ipairs(UnitConfig.HeroOrder) do
+	player:GetAttributeChangedSignal("Has" .. name):Connect(refreshCards)
+end
 
 -- Nhắc cách điều khiển khi đang chọn lính.
 local function refreshHint()
-	hint.Text = #squad > 0 and "Chuột phải: tới đây · giữ chuột phải rồi kéo: chọn hướng nhìn · R: xoay 45° · X: bỏ chọn" or ""
+	hint.Text = #squad > 0 and "Chuột phải: tới đây · giữ chuột phải rồi kéo: chọn hướng nhìn · R: xoay 45° · K: đổi đội hình · X: bỏ chọn" or ""
 end
 ClientBus.SelectionChanged:Connect(refreshHint)
 
@@ -5349,6 +6558,7 @@ local ORDER_HINTS = {
 	Rally = "Chọn nơi tập hợp toàn quân",
 	Unit = "Chọn vị trí đóng quân mới",
 	Face = "Chọn hướng cho lính quay mặt về",
+	Meteor = "Chọn nơi thiên thạch rơi xuống",
 }
 
 ClientBus.ModeChanged:Connect(function(mode, name)
@@ -5373,6 +6583,7 @@ end)
 local NUMBER_KEYS = {
 	Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five,
 	Enum.KeyCode.Six, Enum.KeyCode.Seven, Enum.KeyCode.Eight, Enum.KeyCode.Nine, Enum.KeyCode.Zero,
+	Enum.KeyCode.Minus,
 }
 
 UserInputService.InputBegan:Connect(function(input, processed)
@@ -5381,6 +6592,16 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if input.KeyCode == Enum.KeyCode.B then
 		showTab(activeTab == "Buildings" and "Units" or "Buildings")
+	elseif input.KeyCode == Enum.KeyCode.N then
+		showTab("Heroes")
+	elseif input.KeyCode == Enum.KeyCode.Z then
+		Remotes.UseSkill:FireServer("HolyAura")
+	elseif input.KeyCode == Enum.KeyCode.Y then
+		Remotes.UseSkill:FireServer("ShieldWall")
+	elseif input.KeyCode == Enum.KeyCode.M then
+		requestSkill("Meteor")
+	elseif input.KeyCode == Enum.KeyCode.K then
+		setFormation(ClientBus.Formation == "Square" and "Triangle" or "Square")
 	elseif input.KeyCode == Enum.KeyCode.G then
 		Remotes.UseSkill:FireServer("Faith")
 	elseif input.KeyCode == Enum.KeyCode.F then
@@ -5420,14 +6641,14 @@ end
 </Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX59"><Properties>
+<Item class="StarterPlayer" referent="RBX61"><Properties>
 <string name="Name">StarterPlayer</string>
 <bool name="EnableMouseLockOption">false</bool>
 </Properties>
-<Item class="StarterPlayerScripts" referent="RBX60"><Properties>
+<Item class="StarterPlayerScripts" referent="RBX62"><Properties>
 <string name="Name">StarterPlayerScripts</string>
 </Properties>
-<Item class="LocalScript" referent="RBX61"><Properties>
+<Item class="LocalScript" referent="RBX63"><Properties>
 <string name="Name">BuildController</string>
 <ProtectedString name="Source"><![CDATA[-- Đặt công trình theo lưới và đặt lính với bóng mờ (xanh = được, đỏ = không), chọn và điều quân.
 -- Chọn quân: bấm một lính, hoặc giữ chuột trái kéo khung. Chuột phải: điều quân; giữ và kéo để chọn hướng nhìn.
@@ -5523,7 +6744,7 @@ for index = 1, 3 do
 end
 
 local function showArrow(position, facing, color)
-	local base = CFrame.lookAt(Vector3.new(position.X, 0.35, position.Z), Vector3.new(position.X + facing.X, 0.35, position.Z + facing.Z))
+	local base = CFrame.lookAt(Vector3.new(position.X, position.Y + 0.35, position.Z), Vector3.new(position.X + facing.X, position.Y + 0.35, position.Z + facing.Z))
 	arrowParts[1].CFrame = base * CFrame.new(0, 0, -4.5)
 	for side = -1, 1, 2 do
 		arrowParts[side == 1 and 2 or 3].CFrame = base * CFrame.new(side * 0.7, 0, -6.4) * CFrame.Angles(0, side * 0.7, 0)
@@ -5561,7 +6782,7 @@ local function updateSquadRings()
 			squadRings[index] = ring
 		end
 		local position = model.PrimaryPart.Position
-		ring.CFrame = CFrame.new(position.X, 0.2, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ring.CFrame = CFrame.new(position.X, position.Y + 0.2, position.Z) * CFrame.Angles(0, 0, math.rad(90))
 		ring.Parent = workspace
 	end
 	for index = #squad + 1, #squadRings do
@@ -5628,17 +6849,29 @@ local function buildingUnderPointer()
 	return model
 end
 
+-- Điểm lính sẽ đứng khi bấm vào con trỏ. canClimb: trỏ vào tường thì lấy tâm mặt đoạn tường đó.
+local function standPoint(canClimb)
+	local model = canClimb and buildingUnderPointer()
+	local config = model and BuildingConfig.Types[model:GetAttribute("Type")]
+	if config and config.walkHeight then
+		local center = model:GetPivot().Position
+		return Vector3.new(center.X, config.walkHeight, center.Z)
+	end
+	return groundPoint()
+end
+
 -- Lính của mình gần con trỏ nhất, tính ở độ cao ngang ngực (lính không chặn tia chuột).
 local function unitUnderPointer()
 	local ray = screenRay()
 	if ray.Direction.Y >= -0.01 then
 		return nil
 	end
-	local point = ray.Origin + ray.Direction * ((2.5 - ray.Origin.Y) / ray.Direction.Y)
 	local best, bestDistance = nil, UNIT_PICK_RADIUS
 	for _, model in ipairs(alliesFolder:GetChildren()) do
 		if model:GetAttribute("OwnerId") == player.UserId and model.PrimaryPart then
-			local offset = model.PrimaryPart.Position - point
+			local position = model.PrimaryPart.Position
+			local point = ray.Origin + ray.Direction * ((position.Y + 2.5 - ray.Origin.Y) / ray.Direction.Y)
+			local offset = position - point
 			local distance = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
 			if distance < bestDistance then
 				best, bestDistance = model, distance
@@ -5681,7 +6914,7 @@ end
 
 local function showRing(position, radius, color)
 	rangeRing.Size = Vector3.new(0.2, radius * 2, radius * 2)
-	rangeRing.CFrame = CFrame.new(position.X, 0.25, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+	rangeRing.CFrame = CFrame.new(position.X, position.Y + 0.25, position.Z) * CFrame.Angles(0, 0, math.rad(90))
 	rangeRing.Color = color
 	rangeRing.Parent = workspace
 end
@@ -5710,19 +6943,21 @@ local function canPlace(cx, cz, config)
 end
 
 -- Có thể cho quân đứng ở điểm này không.
-local function canStand(point)
+local function canStand(point, canClimb)
 	local cx, cz = GridUtil.ToCell(point.X, point.Z)
+	local building = BuildingConfig.Types[occupied[GridUtil.Key(cx, cz)]]
 	local half = GameConfig.BUILD_HALF_CELLS
 	return math.abs(cx) <= half and math.abs(cz) <= half
-		and not GridUtil.IsKeepCell(cx, cz) and not occupied[GridUtil.Key(cx, cz)]
+		and not GridUtil.IsKeepCell(cx, cz) and (not building or canClimb and building.walkHeight ~= nil)
 end
 
 local function canRecruit(point)
 	local config = UnitConfig.Types[modeName]
 	local level = keep:GetAttribute("Level") or 1
-	return canStand(point) and currentGold() >= config.cost
+	return canStand(point, config.climbsWalls) and currentGold() >= config.cost
 		and (not config.elite or level >= GameConfig.ELITE_CASTLE_LEVEL)
-		and (player:GetAttribute("ArmyCount") or 0) < (GameState:GetAttribute("ArmyCap") or 0)
+		and (config.hero and not player:GetAttribute("Has" .. modeName)
+			or not config.hero and (player:GetAttribute("ArmyCount") or 0) < (GameState:GetAttribute("ArmyCap") or 0))
 end
 
 -- Chọn một công trình, hoặc một nhóm lính; hai loại không chọn cùng lúc.
@@ -5757,6 +6992,16 @@ local function pruneSquad()
 			return
 		end
 	end
+end
+
+-- Trong nhóm đang chọn có cung thủ leo tường được không.
+local function squadClimbs()
+	for _, model in ipairs(squad) do
+		if UnitConfig.Types[model:GetAttribute("UnitType")].climbsWalls then
+			return true
+		end
+	end
+	return false
 end
 
 local function squadCenter()
@@ -5895,7 +7140,7 @@ end
 
 -- Mua lính: mỗi ô một lính khi giữ và kéo chuột.
 local function tryRecruit()
-	local point = groundPoint()
+	local point = standPoint(UnitConfig.Types[modeName].climbsWalls)
 	if not point then
 		return
 	end
@@ -5921,7 +7166,11 @@ end
 
 local function giveOrder(point)
 	if modeName == "Rally" then
-		Remotes.RallyArmy:FireServer(point)
+		Remotes.RallyArmy:FireServer(point, nil, ClientBus.Formation)
+		return
+	end
+	if GameConfig.Skills[modeName] then
+		Remotes.UseSkill:FireServer(modeName, point)
 		return
 	end
 	if modeName == "Face" then
@@ -5937,7 +7186,7 @@ local function giveOrder(point)
 		units = { ownCommander() }
 	end
 	if #units > 0 then
-		Remotes.MoveUnits:FireServer(units, point)
+		Remotes.MoveUnits:FireServer(units, point, nil, ClientBus.Formation)
 	else
 		ClientBus.Notify:Fire("Chỉ huy đang hồi sinh", true)
 	end
@@ -5951,7 +7200,7 @@ local function primaryAction()
 		act()
 		holding = true
 	elseif mode == "Order" then
-		local point = groundPoint()
+		local point = standPoint(modeName == "Unit" and squadClimbs())
 		if point then
 			giveOrder(point)
 			setMode("None")
@@ -5975,6 +7224,11 @@ end
 ClientBus.BuildRequested:Connect(toggleMode("Build"))
 ClientBus.UnitRequested:Connect(toggleMode("Recruit"))
 ClientBus.OrderRequested:Connect(toggleMode("Order"))
+ClientBus.FormationRequested:Connect(function(formation)
+	if #squad > 1 then
+		Remotes.FormUnits:FireServer(squad, formation)
+	end
+end)
 
 ---------------------------------------------------------------- Phím tắt
 
@@ -5992,7 +7246,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		primaryAction()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 and mode == "None" and #squad > 0 then
 		pointer = nil
-		orderStart = groundPoint()
+		orderStart = standPoint(squadClimbs())
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.X then
 		setMode("None")
 		selectModel(nil)
@@ -6023,7 +7277,7 @@ UserInputService.InputEnded:Connect(function(input)
 		hideArrow()
 		local point = groundPoint()
 		if #squad > 0 then
-			Remotes.MoveUnits:FireServer(squad, start, point and flatDirection(start, point, FACING_THRESHOLD))
+			Remotes.MoveUnits:FireServer(squad, start, point and flatDirection(start, point, FACING_THRESHOLD), ClientBus.Formation)
 		end
 	end
 end)
@@ -6074,14 +7328,15 @@ local function updateBuildGhost()
 end
 
 local function updateUnitGhost()
-	local point = groundPoint()
+	local config = UnitConfig.Types[modeName]
+	local point = standPoint(config.climbsWalls)
 	if not point then
 		ghost.Parent = nil
 		rangeRing.Parent = nil
 		return
 	end
 	local color = canRecruit(point) and GOOD or BAD
-	local position = Vector3.new(point.X, 0, point.Z)
+	local position = point
 	if position.Magnitude > 1 then
 		local facing = rotated(GridUtil.CampFacing(position), turn)
 		ghost:PivotTo(CFrame.lookAt(position, position + facing))
@@ -6090,8 +7345,9 @@ local function updateUnitGhost()
 	ghost.Parent = workspace
 	ghostHighlight.FillColor = color
 	ghostHighlight.OutlineColor = color
-	local config = UnitConfig.Types[modeName]
-	if config.ranged then
+	if config.aura then
+		showRing(position, config.aura.radius * GameConfig.RANGE_UNIT, color)
+	elseif config.ranged then
 		showRing(position, config.range * GameConfig.RANGE_UNIT, color)
 	end
 	if holding then
@@ -6151,16 +7407,19 @@ RunService.RenderStepped:Connect(function()
 	elseif mode == "Recruit" then
 		updateUnitGhost()
 	elseif mode == "Order" then
-		local point = groundPoint()
+		local skill = GameConfig.Skills[modeName]
+		local point = standPoint(modeName == "Unit" and squadClimbs())
 		if point then
-			if modeName == "Face" then
+			if skill then
+				showRing(point, skill.width / 2 * GameConfig.RANGE_UNIT, GOLD)
+			elseif modeName == "Face" then
 				local center = squadCenter()
 				local facing = center and flatDirection(center, point)
 				if facing then
 					showArrow(center, facing, GOOD)
 				end
 			else
-				showRing(point, modeName == "Rally" and 8 or 3, canStand(point) and GOOD or BAD)
+				showRing(point, modeName == "Rally" and 8 or 3, canStand(point, true) and GOOD or BAD)
 			end
 		end
 	else
@@ -6176,7 +7435,7 @@ end)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX62"><Properties>
+<Item class="LocalScript" referent="RBX64"><Properties>
 <string name="Name">CameraController</string>
 <ProtectedString name="Source"><![CDATA[-- Camera chỉ huy nhìn từ trên xuống. Phím V chuyển qua lại với camera nhân vật thông thường.
 -- WASD/mũi tên: di chuyển, Q/E: xoay, lăn chuột: thu phóng, H: về Lâu Đài. Cảm ứng: kéo để di chuyển, chụm để thu phóng.
@@ -6347,7 +7606,207 @@ setEnabled(true)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX63"><Properties>
+<Item class="LocalScript" referent="RBX65"><Properties>
+<string name="Name">DebugPanel</string>
+<ProtectedString name="Source"><![CDATA[-- Bảng Debug (phím P), chỉ có trong Studio. Mọi lệnh do DebugServer thực hiện.
+local RunService = game:GetService("RunService")
+if not RunService:IsStudio() then
+	return
+end
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
+local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
+local WaveConfig = require(ReplicatedStorage.Configs.WaveConfig)
+local UI = require(ReplicatedStorage.Shared.UI)
+
+local player = Players.LocalPlayer
+local GameState = ReplicatedStorage:WaitForChild("GameState")
+local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Debug")
+local Colors = UI.Colors
+
+local WIDTH, PADDING, ROW, GAP = 250, 10, 26, 4
+local COUNTS = { 1, 5, 10, 25 }
+
+local gui = UI.Create("ScreenGui", {
+	Name = "DebugPanel", ResetOnSpawn = false, DisplayOrder = 5, Parent = player:WaitForChild("PlayerGui"),
+})
+-- Active: chặn cú bấm lọt xuống bản đồ.
+local panel = UI.Panel({
+	Name = "Panel", Position = UDim2.fromOffset(10, 118), Visible = false, Active = true, Parent = gui,
+})
+local scale = UI.Create("UIScale", { Parent = panel })
+
+local function togglePanel()
+	panel.Visible = not panel.Visible
+end
+UI.Button({
+	Name = "DebugToggle", Position = UDim2.fromOffset(10, 84), Size = UDim2.fromOffset(110, 28),
+	TextSize = 13, Text = "🛠 Debug [P]", Parent = gui,
+}, togglePanel)
+
+---------------------------------------------------------------- Dựng từng hàng
+
+local y = PADDING
+
+local function heading(text)
+	UI.Label({
+		Size = UDim2.fromOffset(WIDTH - PADDING * 2, 18), Position = UDim2.fromOffset(PADDING, y), TextSize = 12,
+		TextColor3 = Colors.Gold, TextXAlignment = Enum.TextXAlignment.Left, Text = text, Parent = panel,
+	})
+	y = y + 20
+end
+
+-- items: danh sách { tên, chữ, hàm khi bấm, bề ngang }. Nút không ghi bề ngang chia đều phần còn lại.
+-- Trả về các nút theo thứ tự.
+local function row(items)
+	local free, flexible = WIDTH - PADDING * 2 - GAP * (#items - 1), 0
+	for _, item in ipairs(items) do
+		free = free - (item[4] or 0)
+		flexible = flexible + (item[4] and 0 or 1)
+	end
+	local buttons, x = {}, PADDING
+	for index, item in ipairs(items) do
+		local width = item[4] or free / flexible
+		buttons[index] = UI.Button({
+			Name = item[1], Text = item[2], TextSize = 12, Size = UDim2.fromOffset(width, ROW),
+			Position = UDim2.fromOffset(x, y), Parent = panel,
+		}, item[3])
+		x = x + width + GAP
+	end
+	y = y + ROW + GAP
+	return buttons
+end
+
+local function send(...)
+	local args = table.pack(...)
+	return function()
+		remote:FireServer(table.unpack(args, 1, args.n))
+	end
+end
+
+---------------------------------------------------------------- Nội dung
+
+local refresh
+local targetNight = 10
+local typeIndex, countIndex, gate = 1, 1, 1
+
+local enemyTypes = table.clone(UnitConfig.Order)
+for _, name in ipairs({ "Ram", "ArmoredRam", "Giant" }) do
+	table.insert(enemyTypes, name)
+end
+
+local function changeNight(delta)
+	return function()
+		targetNight = math.clamp(targetNight + delta, 1, WaveConfig.TOTAL_NIGHTS)
+		refresh()
+	end
+end
+
+local function changeType(delta)
+	return function()
+		typeIndex = (typeIndex - 1 + delta) % #enemyTypes + 1
+		refresh()
+	end
+end
+
+heading("Tài nguyên")
+row({
+	{ "Gold1000", "+1.000 vàng", send("Gold", 1000) },
+	{ "Gold10000", "+10.000 vàng", send("Gold", 10000) },
+})
+row({
+	{ "MaxCastle", "Lâu Đài tối đa", send("MaxCastle") },
+	{ "MaxCommander", "Chỉ huy tối đa", send("MaxCommander") },
+})
+local noCooldown = row({ { "NoCooldown", "", send("NoCooldown") } })[1]
+
+heading("Đêm")
+row({
+	{ "NightMinus10", "-10", changeNight(-10) }, { "NightMinus1", "-1", changeNight(-1) },
+	{ "NightPlus1", "+1", changeNight(1) }, { "NightPlus10", "+10", changeNight(10) },
+})
+local nightButtons = row({
+	{ "JumpToNight", "", function()
+		remote:FireServer("JumpToNight", targetNight)
+	end },
+	{ "WinNight", "Thắng đêm này", send("WinNight") },
+})
+local freezeDay = row({ { "FreezeDay", "", send("FreezeDay") } })[1]
+
+heading("Chiến đấu")
+local typeButton = row({
+	{ "TypePrevious", "◀", changeType(-1), 30 }, { "TypeName", "", changeType(1) }, { "TypeNext", "▶", changeType(1), 30 },
+})[2]
+local spawnButtons = row({
+	{ "Count", "", function()
+		countIndex = countIndex % #COUNTS + 1
+		refresh()
+	end },
+	{ "Gate", "", function()
+		gate = gate % #GameConfig.SPAWN_CELLS + 1
+		refresh()
+	end },
+	{ "Spawn", "Gọi địch", function()
+		remote:FireServer("Spawn", enemyTypes[typeIndex], COUNTS[countIndex], gate)
+	end },
+})
+row({ { "KillEnemies", "Diệt hết địch trên sân", send("KillEnemies") } })
+local invincible = row({ { "Invincible", "", send("Invincible") } })[1]
+
+heading("Tốc độ trận")
+local speeds = { 1, 2, 4 }
+local speedButtons = row({
+	{ "Speed1", "x1", send("Speed", 1) }, { "Speed2", "x2", send("Speed", 2) }, { "Speed4", "x4", send("Speed", 4) },
+})
+
+panel.Size = UDim2.fromOffset(WIDTH, y + PADDING - GAP)
+
+---------------------------------------------------------------- Cập nhật
+
+local function showToggle(button, attribute, text)
+	local on = GameState:GetAttribute(attribute) == true
+	button.Text = text .. (on and ": BẬT" or ": tắt")
+	button.BackgroundColor3 = on and Colors.Good or Colors.Card
+end
+
+function refresh()
+	showToggle(noCooldown, "DebugNoCooldown", "Kỹ năng không hồi chiêu")
+	showToggle(freezeDay, "DebugFreezeDay", "Dừng giờ ban ngày")
+	showToggle(invincible, "DebugInvincible", "Lâu Đài bất tử")
+	nightButtons[1].Text = "Tới đêm " .. targetNight
+	typeButton.Text = UnitConfig.Types[enemyTypes[typeIndex]].displayName
+	spawnButtons[1].Text = "Số: " .. COUNTS[countIndex]
+	spawnButtons[2].Text = "Trại " .. GameConfig.GATE_NAMES[gate]
+	for index, button in ipairs(speedButtons) do
+		button.BackgroundColor3 = (GameState:GetAttribute("DebugSpeed") or 1) == speeds[index] and Colors.Accent or Colors.Card
+	end
+end
+for _, name in ipairs({ "DebugNoCooldown", "DebugFreezeDay", "DebugInvincible", "DebugSpeed" }) do
+	GameState:GetAttributeChangedSignal(name):Connect(refresh)
+end
+
+-- Thu nhỏ khi cửa sổ thấp hơn bảng.
+local camera = workspace.CurrentCamera
+local function refreshScale()
+	scale.Scale = math.clamp((camera.ViewportSize.Y - 128 - 40) / panel.Size.Y.Offset, 0.5, 1)
+end
+camera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.P then
+		togglePanel()
+	end
+end)
+
+refresh()
+refreshScale()
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="LocalScript" referent="RBX66"><Properties>
 <string name="Name">EffectController</string>
 <ProtectedString name="Source"><![CDATA[-- Hiệu ứng hình ảnh và âm thanh theo sự kiện từ server (Remotes.Effect).
 local Debris = game:GetService("Debris")
@@ -6616,6 +8075,25 @@ function handlers.Stone(data)
 	end)
 end
 
+-- Cầu phép bay thẳng tới mục tiêu rồi nổ lan.
+local SPELLS = {
+	Fire = Color3.fromRGB(255, 140, 40),
+	Arcane = Color3.fromRGB(90, 210, 255),
+}
+
+function handlers.Spell(data)
+	local color = SPELLS[data.style] or SPELLS.Fire
+	local orb = newPart(Vector3.new(1.3, 1.3, 1.3), CFrame.new(data.from), color, Enum.Material.Neon)
+	orb.Shape = Enum.PartType.Ball
+	addTrail(orb, 1.1, color, 0.25)
+	playSound("Fireball", data.from)
+	launch(orb, data.from, data.to, 80, 1, function()
+		shockwave(data.to, data.radius, color, 0.35)
+		burst(data.to, { texture = SPARKLE, color = color, count = 14, size = 1.6, speed = 14, lifetime = 0.5 })
+		playSound("FireballHit", data.to)
+	end)
+end
+
 -- Đòn cận chiến: mỗi loại vũ khí có tia lửa, bụi và tiếng riêng, nổ đúng lúc lưỡi chạm mục tiêu.
 local MELEE = {
 	Sword = { color = Color3.fromRGB(255, 226, 150), texture = SPARKLE, count = 7, size = 0.7, speed = 14, sound = "SwordHit" },
@@ -6690,6 +8168,59 @@ function handlers.Blessing(data)
 		})
 	end
 	playSound("Skill", data.position)
+end
+
+-- Hào quang thánh nhân: sóng vàng và cột sáng quanh Gonbal.
+function handlers.HolyAura(data)
+	shockwave(data.position, data.radius, GOLD, 0.7)
+	shockwave(data.position, data.radius * 0.6, Color3.fromRGB(255, 250, 225), 0.5)
+	for index = 0, 7 do
+		local angle = index * math.pi / 4
+		burst(data.position + Vector3.new(math.cos(angle) * data.radius * 0.7, 2, math.sin(angle) * data.radius * 0.7), {
+			texture = SPARKLE, color = GOLD, count = 10, size = 1.4, speed = 9, lifetime = 1.2,
+		})
+	end
+	playSound("Skill", data.position)
+end
+
+-- Vùng sắp hứng mưa thiên thạch: đĩa đỏ mờ trên mặt đất suốt thời gian mưa rơi.
+function handlers.MeteorStorm(data)
+	local disc = newPart(Vector3.new(0.12, data.radius * 2, data.radius * 2), CFrame.new(data.position.X, 0.2, data.position.Z) * FLAT,
+		Color3.fromRGB(255, 90, 40), Enum.Material.Neon)
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Transparency = 0.8
+	Debris:AddItem(disc, data.duration)
+	playSound("Skill", data.position)
+end
+
+-- Một viên thiên thạch lao chéo xuống, chạm đất đúng lúc server tính sát thương.
+function handlers.Meteor(data)
+	local from = data.position + Vector3.new(-22, 60, 14)
+	local rock = newPart(Vector3.new(3, 3, 3), CFrame.new(from), Color3.fromRGB(255, 120, 40), Enum.Material.Neon)
+	rock.Shape = Enum.PartType.Ball
+	addTrail(rock, 2.6, Color3.fromRGB(255, 150, 60), 0.4)
+	launch(rock, from, data.position, (data.position - from).Magnitude / data.time, 0, function()
+		shockwave(data.position, data.radius, Color3.fromRGB(255, 130, 50), 0.4)
+		burst(data.position + Vector3.new(0, 1, 0), { color = Color3.fromRGB(255, 150, 70), count = 16, size = 3.5, speed = 16, lifetime = 0.7 })
+		debris(data.position, 4, Color3.fromRGB(90, 70, 62), data.radius * 0.7, 0.7)
+		playSound("FireballHit", data.position)
+		ClientBus.Shake:Fire(0.6, data.position)
+	end)
+end
+
+-- Logard dựng trường chắn: sóng vàng và bụi đất bật lên khi khiên cắm xuống.
+function handlers.ShieldWall(data)
+	shockwave(data.position, 8, GOLD, 0.5)
+	burst(data.position + Vector3.new(0, 1, 0), { color = Color3.fromRGB(176, 156, 122), count = 12, size = 2, speed = 9, lifetime = 0.6 })
+	playSound("Skill", data.position)
+end
+
+-- Tên hoặc phép vỡ trên trường chắn, đúng lúc đạn bay tới.
+function handlers.BarrierHit(data)
+	task.delay(data.delay, function()
+		burst(data.position + Vector3.new(0, 2.5, 0), { texture = SPARKLE, color = GOLD, count = 8, size = 1, speed = 10, lifetime = 0.4 })
+		playSound("Block", data.position)
+	end)
 end
 
 function handlers.RamHit(data)
@@ -6803,13 +8334,14 @@ end)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX64"><Properties>
+<Item class="LocalScript" referent="RBX67"><Properties>
 <string name="Name">UnitAnimator</string>
 <ProtectedString name="Source"><![CDATA[-- Hoạt ảnh phía client: làm mượt chuyển động của lính, bước đi, vung vũ khí, thanh máu, cửa cổng.
 -- Server chỉ dịch chuyển phần Root; mọi khớp (Motor6D.C0) được điều khiển cục bộ tại đây.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 
 local enemies = workspace:WaitForChild("Enemies")
@@ -6856,6 +8388,107 @@ local function attachHealthBar(model, height, color, width)
 	model:GetAttributeChangedSignal("MaxHealth"):Connect(refresh)
 	refresh()
 	billboard.Parent = model
+end
+
+-- Vạch mana mỏng ngay dưới thanh máu, chỉ hiện khi chưa đầy.
+local function attachManaBar(model, height, max)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "ManaBar"
+	billboard.Size = UDim2.fromOffset(40, 4)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, height + 0.7, 0)
+	billboard.AlwaysOnTop = true
+	billboard.MaxDistance = 320
+	billboard.Adornee = model.PrimaryPart
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = Color3.fromRGB(90, 200, 255)
+	fill.BorderSizePixel = 0
+	fill.Parent = billboard
+	local function refresh()
+		local ratio = math.clamp((model:GetAttribute("Mana") or max) / max, 0, 1)
+		billboard.Enabled = ratio < 1
+		fill.Size = UDim2.fromScale(ratio, 1)
+	end
+	model:GetAttributeChangedSignal("Mana"):Connect(refresh)
+	refresh()
+	billboard.Parent = model
+end
+
+-- Vùng hào quang mờ trên mặt đất, đi theo anh hùng.
+local function addAura(model, aura)
+	local radius = aura.radius * GameConfig.RANGE_UNIT
+	local disc = Instance.new("Part")
+	disc.Name = "AuraDisc"
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Size = Vector3.new(0.1, radius * 2, radius * 2)
+	disc.Anchored = true
+	disc.CanCollide = false
+	disc.CanQuery = false
+	disc.CanTouch = false
+	disc.CastShadow = false
+	disc.Material = Enum.Material.Neon
+	disc.Color = aura.color
+	disc.Parent = model
+	return disc
+end
+
+-- Viền vàng quanh đơn vị đang bất tử.
+local function watchInvulnerable(model)
+	local glow
+	model:GetAttributeChangedSignal("Invulnerable"):Connect(function()
+		if glow then
+			glow:Destroy()
+			glow = nil
+		end
+		if model:GetAttribute("Invulnerable") then
+			glow = Instance.new("Highlight")
+			glow.Name = "HolyGlow"
+			glow.FillColor = Color3.fromRGB(255, 220, 110)
+			glow.OutlineColor = Color3.fromRGB(255, 245, 200)
+			glow.FillTransparency = 0.5
+			glow.Parent = model
+		end
+	end)
+end
+
+-- Trường chắn phát sáng trước mặt khiên hiệp sĩ, đi và xoay theo anh hùng.
+local BARRIER_HEIGHT = 9
+
+local function watchBarrier(unit)
+	local skill = GameConfig.Skills.ShieldWall
+	local width = skill.width * GameConfig.RANGE_UNIT
+	local function panel(size, offset, transparency)
+		local part = Instance.new("Part")
+		part.Name = "BarrierPanel"
+		part.Size = size
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Material = Enum.Material.Neon
+		part.Color = Color3.fromRGB(255, 200, 100)
+		part.Transparency = transparency
+		part.Parent = unit.model
+		return { part = part, offset = CFrame.new(0, 0, -skill.offset * GameConfig.RANGE_UNIT) * CFrame.new(offset), transparency = transparency }
+	end
+	local function refresh()
+		for _, entry in ipairs(unit.barrier or {}) do
+			entry.part:Destroy()
+		end
+		unit.barrier = nil
+		if unit.model:GetAttribute("Barrier") then
+			local middle = BARRIER_HEIGHT / 2
+			unit.barrier = {
+				panel(Vector3.new(width, BARRIER_HEIGHT, 0.12), Vector3.new(0, middle, 0), 0.8),
+				panel(Vector3.new(width, 0.25, 0.3), Vector3.new(0, BARRIER_HEIGHT, 0), 0.2),
+				panel(Vector3.new(width, 0.25, 0.3), Vector3.new(0, 0.2, 0), 0.2),
+				panel(Vector3.new(0.25, BARRIER_HEIGHT, 0.3), Vector3.new(-width / 2, middle, 0), 0.2),
+				panel(Vector3.new(0.25, BARRIER_HEIGHT, 0.3), Vector3.new(width / 2, middle, 0), 0.2),
+			}
+		end
+	end
+	unit.model:GetAttributeChangedSignal("Barrier"):Connect(refresh)
+	refresh()
 end
 
 ---------------------------------------------------------------- Đơn vị
@@ -6916,6 +8549,8 @@ local function track(model)
 		isRider = config.look.horse,
 		weapon = config.look.weapon,
 		speed = config.speed,
+		hover = config.look.hover,
+		aura = config.aura and addAura(model, config.aura),
 		scale = config.look.scale or (config.look.horse and 1.6 or 1),
 	}
 	for _, joint in ipairs(model:GetDescendants()) do
@@ -6927,7 +8562,14 @@ local function track(model)
 	model:GetAttributeChangedSignal("AttackCount"):Connect(function()
 		unit.attackAt = os.clock()
 	end)
-	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.boss and 150) or ((config.siege or typeName == "Commander") and 64 or 40))
+	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.boss and 150) or ((config.siege or config.hero or typeName == "Commander") and 64 or 40))
+	if config.mana then
+		attachManaBar(model, model:GetAttribute("Height") or 6, config.mana.max)
+	end
+	watchInvulnerable(model)
+	if typeName == GameConfig.Skills.ShieldWall.hero then
+		watchBarrier(unit)
+	end
 	tracked[model] = unit
 end
 
@@ -6979,6 +8621,21 @@ local function animate(unit, dt, now)
 	local swing = math.sin(unit.phase) * 0.7 * unit.walk
 	local bob = unit.isRam and 0 or math.abs(math.cos(unit.phase)) * 0.25 * unit.walk * unit.scale
 
+	if unit.hover then -- lơ lửng trên mặt đất
+		bob = 0.7 + math.sin(now * 2) * 0.25
+		swing = swing * 0.3
+	end
+	if unit.aura then
+		local here = unit.visual.Position
+		unit.aura.CFrame = CFrame.new(here.X, 0.15, here.Z) * CFrame.Angles(0, 0, math.rad(90))
+		unit.aura.Transparency = 0.93 + math.sin(now * 2.5) * 0.02
+	end
+
+	for _, entry in ipairs(unit.barrier or {}) do
+		entry.part.CFrame = unit.visual * entry.offset
+		entry.part.Transparency = entry.transparency + math.sin(now * 5) * 0.05
+	end
+
 	-- attack chạy 0 -> 1 trong thời gian ra đòn.
 	local attack = math.clamp((now - unit.attackAt) / unit.duration, 0, 1)
 	local strike = math.sin(attack * math.pi)
@@ -6991,7 +8648,7 @@ local function animate(unit, dt, now)
 
 	local smoothing = target:Inverse() * unit.visual
 	-- Nhún người về trước theo đòn đánh cận chiến.
-	local lunge = unit.weapon ~= "Bow" and not unit.isRam and strike * 0.35 * unit.scale or 0
+	local lunge = unit.weapon ~= "Bow" and unit.weapon ~= "Staff" and not unit.isRam and strike * 0.35 * unit.scale or 0
 	unit.joints.BodyJoint.C0 = smoothing * unit.base.BodyJoint * CFrame.new(0, bob, -lunge)
 	if unit.isRam then
 		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, -2.5 * strike))
@@ -7012,6 +8669,12 @@ local function animate(unit, dt, now)
 		if unit.nocked then
 			unit.nocked.Transparency = draw > 0.4 and 0 or 1
 		end
+	elseif unit.weapon == "Staff" then
+		-- Trượng luôn dựng đứng, giơ lên khi niệm; tay trái đẩy phép ra trước.
+		local lift = armSwing * 0.3 + stance * 0.4 + strike * 0.9
+		setJoint(unit, "RightArmJoint", CFrame.Angles(lift, 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(-lift, 0, 0))
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.5 + stance * 0.8 + strike * 0.8, 0, 0))
 	elseif unit.weapon == "Sword" or unit.weapon == "Club" then
 		local arm, blade = slash(attack)
 		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + ease(0.1, arm, stance), 0, 0))
@@ -7058,7 +8721,7 @@ end
 local function friendlyPositions()
 	local positions = {}
 	for _, model in ipairs(allies:GetChildren()) do
-		if model.PrimaryPart then
+		if model.PrimaryPart and model.PrimaryPart.Position.Y < 1 then -- cung thủ trên tường không làm cổng mở
 			table.insert(positions, model.PrimaryPart.Position)
 		end
 	end
@@ -7101,7 +8764,7 @@ end)
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="LocalScript" referent="RBX65"><Properties>
+<Item class="LocalScript" referent="RBX68"><Properties>
 <string name="Name">WeatherController</string>
 <ProtectedString name="Source"><![CDATA[-- Ngày/đêm và thời tiết (nắng, nhiều mây, sương mù, mưa bão). Chỉ là hình ảnh và âm thanh phía client.
 local Debris = game:GetService("Debris")

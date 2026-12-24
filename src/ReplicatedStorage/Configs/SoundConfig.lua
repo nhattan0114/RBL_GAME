@@ -29,6 +29,9 @@ SoundConfig.Effects = {
 	Block = { ids = sfx(9119073323, 9119072899, 9119073615), volume = 0.3, gap = 0.12 },
 	Death = { ids = sfx(9113469292, 9113475819), volume = 0.3, gap = 0.2 },
 
+	Fireball = { ids = sfx(17283613561), volume = 0.3, speed = 1.6, gap = 0.15 },
+	FireballHit = { ids = sfx(9118614058, 9118613208), volume = 0.35, speed = 1.5, gap = 0.15 },
+
 	RamHit = { ids = sfx(9114753855), volume = 0.5, speed = 0.7, gap = 0.2, length = 1 },
 	CatapultFire = { ids = sfx(17283613561), volume = 0.5, gap = 0.2 },
 	StoneHit = { ids = sfx(9118614058, 9118613208), volume = 0.7, speed = 0.85, gap = 0.15 },

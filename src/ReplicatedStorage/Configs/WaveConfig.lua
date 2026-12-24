@@ -13,12 +13,17 @@ WaveConfig.Phases = {
 
 -- Cách áp dụng mức tăng (áp dụng như nhau cho số lính, máu và sát thương):
 --   "Add":      mỗi đêm cộng thêm 1,25 / 1,5 / 1,75 lính trên mốc 10 lính của đêm 1.
---               Đêm 10: 21 lính, đêm 30: 51, đêm 50: 86. Máu và sát thương nhân theo cùng tỉ lệ.
+--               Đêm 10: 21 lính, đêm 30: 51, đêm 50: 86 (chưa tính CROWD). Máu và sát thương nhân theo cùng tỉ lệ.
 --   "Multiply": mỗi đêm nhân 1,25 / 1,5 / 1,75 so với đêm trước.
 --               Đêm 10: 75 lính, đêm 30: khoảng 250 nghìn, đêm 50: khoảng 18 tỉ.
 --               Số lính bị chặn ở MAX_SOLDIERS để server chạy được, và không thể thắng hết 50 đêm.
 WaveConfig.GROWTH = "Add"
 WaveConfig.MAX_SOLDIERS = 250
+
+-- Độ khó tăng thêm theo đêm, từ 0 ở đêm 1 tới mức ghi ở đây vào đêm cuối, nhân lên trên mức tăng ở trên:
+-- CROWD cho số lính, STRENGTH cho máu và sát thương.
+WaveConfig.CROWD = 0.2
+WaveConfig.STRENGTH = 0.2
 
 local function rateFor(night)
 	for _, phase in ipairs(WaveConfig.Phases) do
@@ -42,8 +47,17 @@ function WaveConfig.Multiplier(night)
 	return value
 end
 
+local function ramp(night, final)
+	return 1 + final * (night - 1) / (WaveConfig.TOTAL_NIGHTS - 1)
+end
+
+-- Hệ số máu và sát thương của địch so với đêm 1.
+function WaveConfig.Strength(night)
+	return WaveConfig.Multiplier(night) * ramp(night, WaveConfig.STRENGTH)
+end
+
 function WaveConfig.SoldierCount(night)
-	local count = math.floor(WaveConfig.FIRST_NIGHT_SOLDIERS * WaveConfig.Multiplier(night) + 0.5)
+	local count = math.floor(WaveConfig.FIRST_NIGHT_SOLDIERS * WaveConfig.Multiplier(night) * ramp(night, WaveConfig.CROWD) + 0.5)
 	return math.min(count, WaveConfig.MAX_SOLDIERS)
 end
 
@@ -68,6 +82,8 @@ function WaveConfig.HasBoss(night)
 	return night % WaveConfig.BOSS_EVERY == 0
 end
 
+WaveConfig.MAGE_NIGHT = 12 -- pháp sư địch xuất hiện từ đêm này
+
 -- Tỉ lệ từng loại lính theo đêm.
 local function weightsFor(night)
 	local weights = {
@@ -82,6 +98,9 @@ local function weightsFor(night)
 	end
 	if night >= 6 then
 		table.insert(weights, { unit = "Cavalry", elite = "Crusader", weight = 1.3 })
+	end
+	if night >= WaveConfig.MAGE_NIGHT then
+		table.insert(weights, { unit = "Mage", elite = "Mage", weight = 0.8 }) -- pháp sư không có bản cao cấp
 	end
 	return weights
 end
@@ -129,6 +148,29 @@ function WaveConfig.Compose(night)
 		table.insert(siege, "Giant")
 	end
 	return list, siege
+end
+
+-- Mỗi đêm địch tấn công thành nhiều đợt, đợt sau bắt đầu sau đợt trước WAVE_INTERVAL giây.
+WaveConfig.WAVES_PER_NIGHT = 3
+WaveConfig.WAVE_INTERVAL = 30
+
+-- Chia quân của một đêm thành các đợt đều nhau: { { soldiers, siege }, ... }.
+-- Xe công thành dồn về các đợt cuối trước, trùm luôn ở đợt cuối.
+function WaveConfig.Waves(night)
+	local soldiers, siege = WaveConfig.Compose(night)
+	local total = WaveConfig.WAVES_PER_NIGHT
+	local waves = {}
+	for index = 1, total do
+		waves[index] = { soldiers = {}, siege = {} }
+	end
+	for index, unit in ipairs(soldiers) do
+		table.insert(waves[math.ceil(index * total / #soldiers)].soldiers, unit)
+	end
+	for index, unit in ipairs(siege) do
+		local wave = unit == "Giant" and total or total - (index - 1) % total
+		table.insert(waves[wave].siege, unit)
+	end
+	return waves
 end
 
 -- Vàng thưởng khi sống sót qua đêm; ngừng tăng từ đêm REWARD_CAP_NIGHT.

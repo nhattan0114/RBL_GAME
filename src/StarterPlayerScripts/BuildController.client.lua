@@ -92,7 +92,7 @@ for index = 1, 3 do
 end
 
 local function showArrow(position, facing, color)
-	local base = CFrame.lookAt(Vector3.new(position.X, 0.35, position.Z), Vector3.new(position.X + facing.X, 0.35, position.Z + facing.Z))
+	local base = CFrame.lookAt(Vector3.new(position.X, position.Y + 0.35, position.Z), Vector3.new(position.X + facing.X, position.Y + 0.35, position.Z + facing.Z))
 	arrowParts[1].CFrame = base * CFrame.new(0, 0, -4.5)
 	for side = -1, 1, 2 do
 		arrowParts[side == 1 and 2 or 3].CFrame = base * CFrame.new(side * 0.7, 0, -6.4) * CFrame.Angles(0, side * 0.7, 0)
@@ -130,7 +130,7 @@ local function updateSquadRings()
 			squadRings[index] = ring
 		end
 		local position = model.PrimaryPart.Position
-		ring.CFrame = CFrame.new(position.X, 0.2, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ring.CFrame = CFrame.new(position.X, position.Y + 0.2, position.Z) * CFrame.Angles(0, 0, math.rad(90))
 		ring.Parent = workspace
 	end
 	for index = #squad + 1, #squadRings do
@@ -197,17 +197,29 @@ local function buildingUnderPointer()
 	return model
 end
 
+-- Điểm lính sẽ đứng khi bấm vào con trỏ. canClimb: trỏ vào tường thì lấy tâm mặt đoạn tường đó.
+local function standPoint(canClimb)
+	local model = canClimb and buildingUnderPointer()
+	local config = model and BuildingConfig.Types[model:GetAttribute("Type")]
+	if config and config.walkHeight then
+		local center = model:GetPivot().Position
+		return Vector3.new(center.X, config.walkHeight, center.Z)
+	end
+	return groundPoint()
+end
+
 -- Lính của mình gần con trỏ nhất, tính ở độ cao ngang ngực (lính không chặn tia chuột).
 local function unitUnderPointer()
 	local ray = screenRay()
 	if ray.Direction.Y >= -0.01 then
 		return nil
 	end
-	local point = ray.Origin + ray.Direction * ((2.5 - ray.Origin.Y) / ray.Direction.Y)
 	local best, bestDistance = nil, UNIT_PICK_RADIUS
 	for _, model in ipairs(alliesFolder:GetChildren()) do
 		if model:GetAttribute("OwnerId") == player.UserId and model.PrimaryPart then
-			local offset = model.PrimaryPart.Position - point
+			local position = model.PrimaryPart.Position
+			local point = ray.Origin + ray.Direction * ((position.Y + 2.5 - ray.Origin.Y) / ray.Direction.Y)
+			local offset = position - point
 			local distance = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
 			if distance < bestDistance then
 				best, bestDistance = model, distance
@@ -250,7 +262,7 @@ end
 
 local function showRing(position, radius, color)
 	rangeRing.Size = Vector3.new(0.2, radius * 2, radius * 2)
-	rangeRing.CFrame = CFrame.new(position.X, 0.25, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+	rangeRing.CFrame = CFrame.new(position.X, position.Y + 0.25, position.Z) * CFrame.Angles(0, 0, math.rad(90))
 	rangeRing.Color = color
 	rangeRing.Parent = workspace
 end
@@ -279,19 +291,21 @@ local function canPlace(cx, cz, config)
 end
 
 -- Có thể cho quân đứng ở điểm này không.
-local function canStand(point)
+local function canStand(point, canClimb)
 	local cx, cz = GridUtil.ToCell(point.X, point.Z)
+	local building = BuildingConfig.Types[occupied[GridUtil.Key(cx, cz)]]
 	local half = GameConfig.BUILD_HALF_CELLS
 	return math.abs(cx) <= half and math.abs(cz) <= half
-		and not GridUtil.IsKeepCell(cx, cz) and not occupied[GridUtil.Key(cx, cz)]
+		and not GridUtil.IsKeepCell(cx, cz) and (not building or canClimb and building.walkHeight ~= nil)
 end
 
 local function canRecruit(point)
 	local config = UnitConfig.Types[modeName]
 	local level = keep:GetAttribute("Level") or 1
-	return canStand(point) and currentGold() >= config.cost
+	return canStand(point, config.climbsWalls) and currentGold() >= config.cost
 		and (not config.elite or level >= GameConfig.ELITE_CASTLE_LEVEL)
-		and (player:GetAttribute("ArmyCount") or 0) < (GameState:GetAttribute("ArmyCap") or 0)
+		and (config.hero and not player:GetAttribute("Has" .. modeName)
+			or not config.hero and (player:GetAttribute("ArmyCount") or 0) < (GameState:GetAttribute("ArmyCap") or 0))
 end
 
 -- Chọn một công trình, hoặc một nhóm lính; hai loại không chọn cùng lúc.
@@ -326,6 +340,16 @@ local function pruneSquad()
 			return
 		end
 	end
+end
+
+-- Trong nhóm đang chọn có cung thủ leo tường được không.
+local function squadClimbs()
+	for _, model in ipairs(squad) do
+		if UnitConfig.Types[model:GetAttribute("UnitType")].climbsWalls then
+			return true
+		end
+	end
+	return false
 end
 
 local function squadCenter()
@@ -464,7 +488,7 @@ end
 
 -- Mua lính: mỗi ô một lính khi giữ và kéo chuột.
 local function tryRecruit()
-	local point = groundPoint()
+	local point = standPoint(UnitConfig.Types[modeName].climbsWalls)
 	if not point then
 		return
 	end
@@ -490,7 +514,11 @@ end
 
 local function giveOrder(point)
 	if modeName == "Rally" then
-		Remotes.RallyArmy:FireServer(point)
+		Remotes.RallyArmy:FireServer(point, nil, ClientBus.Formation)
+		return
+	end
+	if GameConfig.Skills[modeName] then
+		Remotes.UseSkill:FireServer(modeName, point)
 		return
 	end
 	if modeName == "Face" then
@@ -506,7 +534,7 @@ local function giveOrder(point)
 		units = { ownCommander() }
 	end
 	if #units > 0 then
-		Remotes.MoveUnits:FireServer(units, point)
+		Remotes.MoveUnits:FireServer(units, point, nil, ClientBus.Formation)
 	else
 		ClientBus.Notify:Fire("Chỉ huy đang hồi sinh", true)
 	end
@@ -520,7 +548,7 @@ local function primaryAction()
 		act()
 		holding = true
 	elseif mode == "Order" then
-		local point = groundPoint()
+		local point = standPoint(modeName == "Unit" and squadClimbs())
 		if point then
 			giveOrder(point)
 			setMode("None")
@@ -544,6 +572,11 @@ end
 ClientBus.BuildRequested:Connect(toggleMode("Build"))
 ClientBus.UnitRequested:Connect(toggleMode("Recruit"))
 ClientBus.OrderRequested:Connect(toggleMode("Order"))
+ClientBus.FormationRequested:Connect(function(formation)
+	if #squad > 1 then
+		Remotes.FormUnits:FireServer(squad, formation)
+	end
+end)
 
 ---------------------------------------------------------------- Phím tắt
 
@@ -561,7 +594,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		primaryAction()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 and mode == "None" and #squad > 0 then
 		pointer = nil
-		orderStart = groundPoint()
+		orderStart = standPoint(squadClimbs())
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.X then
 		setMode("None")
 		selectModel(nil)
@@ -592,7 +625,7 @@ UserInputService.InputEnded:Connect(function(input)
 		hideArrow()
 		local point = groundPoint()
 		if #squad > 0 then
-			Remotes.MoveUnits:FireServer(squad, start, point and flatDirection(start, point, FACING_THRESHOLD))
+			Remotes.MoveUnits:FireServer(squad, start, point and flatDirection(start, point, FACING_THRESHOLD), ClientBus.Formation)
 		end
 	end
 end)
@@ -643,14 +676,15 @@ local function updateBuildGhost()
 end
 
 local function updateUnitGhost()
-	local point = groundPoint()
+	local config = UnitConfig.Types[modeName]
+	local point = standPoint(config.climbsWalls)
 	if not point then
 		ghost.Parent = nil
 		rangeRing.Parent = nil
 		return
 	end
 	local color = canRecruit(point) and GOOD or BAD
-	local position = Vector3.new(point.X, 0, point.Z)
+	local position = point
 	if position.Magnitude > 1 then
 		local facing = rotated(GridUtil.CampFacing(position), turn)
 		ghost:PivotTo(CFrame.lookAt(position, position + facing))
@@ -659,8 +693,9 @@ local function updateUnitGhost()
 	ghost.Parent = workspace
 	ghostHighlight.FillColor = color
 	ghostHighlight.OutlineColor = color
-	local config = UnitConfig.Types[modeName]
-	if config.ranged then
+	if config.aura then
+		showRing(position, config.aura.radius * GameConfig.RANGE_UNIT, color)
+	elseif config.ranged then
 		showRing(position, config.range * GameConfig.RANGE_UNIT, color)
 	end
 	if holding then
@@ -720,16 +755,19 @@ RunService.RenderStepped:Connect(function()
 	elseif mode == "Recruit" then
 		updateUnitGhost()
 	elseif mode == "Order" then
-		local point = groundPoint()
+		local skill = GameConfig.Skills[modeName]
+		local point = standPoint(modeName == "Unit" and squadClimbs())
 		if point then
-			if modeName == "Face" then
+			if skill then
+				showRing(point, skill.width / 2 * GameConfig.RANGE_UNIT, GOLD)
+			elseif modeName == "Face" then
 				local center = squadCenter()
 				local facing = center and flatDirection(center, point)
 				if facing then
 					showArrow(center, facing, GOOD)
 				end
 			else
-				showRing(point, modeName == "Rally" and 8 or 3, canStand(point) and GOOD or BAD)
+				showRing(point, modeName == "Rally" and 8 or 3, canStand(point, true) and GOOD or BAD)
 			end
 		end
 	else

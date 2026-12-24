@@ -55,7 +55,15 @@ local GameConfig = {
 		cooldownPerLevel = 0.05, -- mỗi cấp giảm 5% hồi chiêu
 	},
 
-	SkillOrder = { "Faith", "Blessing" },
+	-- Đội hình khi điều nhiều lính cùng lúc; bộ binh đứng hàng đầu, lính bắn xa ở sau.
+	FormationOrder = { "Square", "Triangle" },
+	Formations = {
+		Square = { displayName = "Vuông", icon = "⬛" },
+		Triangle = { displayName = "Tam giác", icon = "🔺" }, -- mũi nhọn hướng về phía địch
+	},
+
+	SkillOrder = { "Faith", "Blessing" }, -- kỹ năng của chỉ huy
+	HeroSkillOrder = { "HolyAura", "Meteor", "ShieldWall" }, -- kỹ năng của anh hùng, cần anh hùng đó còn sống
 	Skills = {
 		Faith = {
 			displayName = "Đức Tin", icon = "✝️", key = "G",
@@ -69,12 +77,33 @@ local GameConfig = {
 			cooldown = 45, maxLevelCooldown = 20,
 			heal = 0.3, radius = 6,
 		},
+		HolyAura = {
+			displayName = "Thánh Nhân", icon = "🛡️", key = "Z", hero = "Paladin",
+			description = "Quân ta quanh Gonbal (phạm vi 20) bất tử trong 2 giây.",
+			cooldown = 40, radius = 20, duration = 2,
+		},
+		-- targeted: người chơi chọn nơi thi triển. width: bề ngang vùng mưa, splash: bán kính nổ của mỗi viên
+		-- (đều theo đơn vị tầm); count viên rơi rải rác trong duration giây, fall: số giây mỗi viên bay xuống.
+		Meteor = {
+			displayName = "Thiên Thạch", icon = "☄️", key = "M", hero = "Archmage", targeted = true,
+			description = "Mưa thiên thạch rộng 20 rơi xuống nơi chỉ định trong 3 giây.",
+			cooldown = 45, width = 20, duration = 3, count = 16, splash = 4, damage = 70, knockback = 1.5, fall = 0.8,
+		},
+		-- width: bề ngang tấm chắn, offset: khoảng cách trước mặt anh hùng (đều theo đơn vị tầm).
+		ShieldWall = {
+			displayName = "Trường Chắn", icon = "🔰", key = "Y", hero = "Shieldbearer",
+			description = "Dựng trường chắn trước mặt Logard trong 6 giây, cản tên và đòn đánh xa của địch.",
+			cooldown = 30, duration = 6, width = 10, offset = 1.5,
+		},
 	},
 }
 
--- Hồi chiêu theo cấp chỉ huy: giảm 5% mỗi cấp, riêng cấp 10 dùng mức cố định.
+-- Hồi chiêu theo cấp chỉ huy: giảm 5% mỗi cấp, riêng cấp 10 dùng mức cố định. Kỹ năng anh hùng không đổi theo cấp.
 function GameConfig.SkillCooldown(name, level)
 	local skill = GameConfig.Skills[name]
+	if skill.hero then
+		return skill.cooldown
+	end
 	if level >= GameConfig.Commander.maxLevel then
 		return skill.maxLevelCooldown
 	end

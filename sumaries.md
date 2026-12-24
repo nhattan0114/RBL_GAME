@@ -47,6 +47,11 @@ Trước khi bấm Play, Studio trông trống. Đó là bình thường: bản 
 | X | Hủy, bỏ chọn (chuột phải cũng hủy khi đang đặt) |
 | C / T | Điều chỉ huy / tập hợp toàn quân |
 | G / F | Đức Tin / Ban Phước |
+| N | Mở thẻ Anh hùng |
+| Z | Thánh Nhân (cần có Gonbal) |
+| M | Thiên Thạch (cần có Bát Vòng), rồi bấm vào nơi muốn thả |
+| Y | Trường Chắn (cần có Logard) |
+| K | Đổi đội hình vuông / tam giác |
 | WASD, Q/E, lăn chuột | Di chuyển, xoay, thu phóng camera |
 | H | Đưa camera về Lâu Đài |
 | V | Đổi camera |
@@ -64,6 +69,28 @@ Trước khi bấm Play, Studio trông trống. Đó là bình thường: bản 
 | Kỵ Binh | 30 | 130 | 80 | Nhanh |
 
 Lính cao cấp mạnh gấp 1,75 lần, mở khi Lâu Đài đạt cấp 3: Dân Binh Tự Vệ, Vệ Binh Trường Kích, Hiệp Sĩ Khiên Thép, Xạ Thủ Hoàng Gia, Kỵ Sĩ Thập Tự.
+
+**Pháp Sư** (35 sát thương, 55 máu, giá 90, tầm 16, phím `-`): cầu lửa nổ lan bán kính 3, mỗi đòn tốn 20 mana; tối đa 100 mana, hồi 4 mana mỗi giây.
+
+**Hồi máu:** lính tự hồi 1 máu mỗi giây, Lính Kiếm Khiên và Hiệp Sĩ Khiên Thép hồi 2. Chỉ huy và địch không tự hồi.
+
+**Va chạm và đội hình:** các đơn vị không đi xuyên qua nhau. Chọn từ 2 lính trở lên thì đổi được đội hình vuông hoặc tam giác (mũi nhọn phía trước), bộ binh luôn đứng trước cung thủ.
+
+**Cung thủ trên tường:** Cung Thủ và Xạ Thủ Hoàng Gia đứng được trên tường gỗ và tường đá (không gồm cổng, tháp), mỗi đoạn một người. Bấm vào mặt tường khi mua hoặc khi điều quân. Lính cận chiến địch không với tới họ mà phải phá tường.
+
+### Anh hùng (bản 0.3)
+
+Mỗi người chơi có tối đa một mỗi loại, không tính vào quân số, chết thì phải mua lại. Hào quang không cộng dồn và không tác dụng lên chính anh hùng.
+
+| Anh hùng | Sát thương | Máu | Giá | Nội tại | Kỹ năng |
+| :--- | ---: | ---: | ---: | :--- | :--- |
+| Thánh Kỵ Sĩ Gonbal | 150 | 2000 | 300 | Phạm vi 8: quân ta nhận ít hơn 15% sát thương, gây thêm 20%, hồi máu gấp đôi. Bản thân hồi 3% máu mỗi giây | Thánh Nhân: quân ta trong phạm vi 20 bất tử 2 giây, hồi chiêu 40 giây |
+| Bát Vòng Pháp Sư | 30 | 1200 | 350 | Phạm vi 10: pháp sư hồi mana nhanh gấp đôi và gây thêm 40% sát thương; quân ta nhận ít hơn 30% sát thương phép | Thiên Thạch: 16 viên rơi trong 3 giây xuống vùng rộng 20, mỗi viên 70 sát thương bán kính 4, hồi chiêu 45 giây |
+| Khiên Hiệp Sĩ Logard | 80 | 3000 | 400 | Phạm vi 10: quân ta có thêm 100 máu tối đa, nhận ít hơn 10% sát thương | Trường Chắn: tấm chắn rộng 10 trước mặt cản mọi đòn đánh xa của địch trong 6 giây, hồi chiêu 30 giây |
+
+Trường chắn đi và xoay theo Logard, chỉ cản đạn bay từ phía trước. Ra vào vùng nội tại thì lính giữ nguyên tỉ lệ máu.
+
+Tài liệu thiết kế không ghi: giá, số viên và sát thương thiên thạch, hồi chiêu, tầm đánh, bán kính nổ, mức hồi mana và toàn bộ chỉ số Pháp Sư. Của Logard thì chưa ghi giá, tốc độ, thời gian, hồi chiêu và kích thước trường chắn. Đó là số tạm, cần chơi thử để chỉnh. Còn 1 anh hùng chưa có mô tả.
 
 Phe địch có thêm Xe Công Thành (400 máu, 50 sát thương công trình) từ đêm 5 và Xe Công Thành Bọc Thép (750 máu, 100 sát thương) từ đêm 20. Mỗi 10 đêm có một **Khổng Lồ** (850 máu, 32 sát thương, nhân theo đêm): đập đất trúng mọi lính và công trình quanh nó.
 
@@ -102,7 +129,9 @@ Có 10 cấp, mỗi cấp giảm hồi chiêu.
 
 ### 50 đêm
 
-Đêm 1 có 10 lính. Mỗi đêm cộng thêm 1,25 lính (tới đêm 10), 1,5 (tới đêm 30), rồi 1,75 (tới đêm 50); đêm 50 có 86 lính. Máu và sát thương của địch tăng theo cùng tỉ lệ. Trại xuất quân được bốc thăm mỗi ngày và báo trước trên màn hình: 1 trại tới đêm 10, 2 trại tới đêm 20, sau đó 3 trại. Thời tiết đổi ngẫu nhiên và chỉ ảnh hưởng hình ảnh.
+Đêm 1 có 10 lính. Mỗi đêm cộng thêm 1,25 lính (tới đêm 10), 1,5 (tới đêm 30), rồi 1,75 (tới đêm 50); ngoài ra số lính, máu và sát thương được nhân thêm dần tới +20% ở đêm 50 (104 lính). Máu và sát thương của địch tăng theo cùng tỉ lệ. Từ đêm 12 có pháp sư địch. Trại xuất quân được bốc thăm mỗi ngày và báo trước trên màn hình: 1 trại tới đêm 10, 2 trại tới đêm 20, sau đó 3 trại. Thời tiết đổi ngẫu nhiên và chỉ ảnh hưởng hình ảnh.
+
+Quân của mỗi đêm chia thành 3 đợt cách nhau 30 giây, trùm ở đợt cuối. Địch đi thẳng từ trại tới Lâu Đài: không đi vòng tìm khe hở, không đuổi theo lính, chỉ đánh những gì vừa tầm và phá công trình chắn đường.
 
 ## 4. Sửa code
 
@@ -130,9 +159,10 @@ lua tests/run.lua
 
 ## 5. Tình trạng kiểm tra
 
-- 50/50 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
-- Trận bot trong bộ test dùng hạt giống ngẫu nhiên cố định. Thử 4 hạt giống khác nhau: thắng 3, thua 1 (đêm 43).
-- Đã chơi thử trong Roblox Studio (bản thử cho sẵn vàng): công trình và lính mới, quây khung chọn, điều quân, xoay bằng R, Khổng Lồ, đêm quang và đêm mưa bão, lính ở lại sau đêm. Chưa thử: giữ chuột phải rồi kéo để chọn hướng, nghe âm thanh, đêm 21–50, nhiều người chơi, cảm ứng.
+- 75/75 test đạt trên bản mô phỏng API Roblox, gồm một bot thắng đủ 50 đêm. Lần chạy này dùng một trình chạy Lua tạm bằng Node.js không nằm trong kho; chưa chạy bằng lệnh `lua` ở trên.
+- Trận bot trong bộ test dùng hạt giống ngẫu nhiên cố định. Sau bản cập nhật hồi máu, va chạm, 3 đợt và địch đi thẳng: bot thắng quá dễ, dư hơn 42.000 vàng, nên đã cân bằng lại: địch mạnh dần tới +20% số lính và +20% máu, sát thương ở đêm 50; pháp sư địch từ đêm 12; Nhà Dân trả vàng mỗi 15 giây thay vì 10. Bot giờ biết mua anh hùng: thắng 3/4 trận (thua ở đêm 30), còn khoảng 500 vàng ở đêm 49. Mức +30% đã thử: chỉ thắng 1/5. Các số ở mục 6 là của bản cũ.
+- Chưa xem trong Studio: hình tường 5 x 5, cung thủ trên tường, hiệu ứng thiên thạch, nút đội hình.
+- Đã chơi thử trong Roblox Studio (bản thử cho sẵn vàng): công trình và lính mới, quây khung chọn, điều quân, xoay bằng R, Khổng Lồ, đêm quang và đêm mưa bão, lính ở lại sau đêm, anh hùng và Pháp Sư qua hai đêm đầu (đặt quân, hào quang, thanh mana, kỹ năng Thánh Nhân). Chưa thử: giữ chuột phải rồi kéo để chọn hướng, nghe âm thanh, đêm 21–50, nhiều người chơi, cảm ứng, anh hùng ở các đêm sau. Logard đã thử một đêm toàn cung thủ: mua, model, +100 máu cho lính gần, trường chắn cản tên; chưa thử với phép và ở các đêm sau.
 
 ## 6. Cân bằng vàng (phương án A)
 

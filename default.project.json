@@ -27,6 +27,7 @@
         "BuyUnit": { "$className": "RemoteEvent" },
         "MoveUnits": { "$className": "RemoteEvent" },
         "RallyArmy": { "$className": "RemoteEvent" },
+        "FormUnits": { "$className": "RemoteEvent" },
         "FaceUnits": { "$className": "RemoteEvent" },
         "DismissUnits": { "$className": "RemoteEvent" },
         "UpgradeCastle": { "$className": "RemoteEvent" },

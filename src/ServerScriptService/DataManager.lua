@@ -4,7 +4,9 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 
-local DataManager = {}
+local DataManager = {
+	RecordingPaused = false, -- DebugServer bật: không ghi thêm thành tích, dữ liệu cũ vẫn giữ nguyên
+}
 
 local MAX_ATTEMPTS = 3
 local profiles = {} -- [player] = { data, loaded }
@@ -106,14 +108,14 @@ end
 
 function DataManager.AddKill(player)
 	local profile = profiles[player]
-	if profile then
+	if profile and not DataManager.RecordingPaused then
 		profile.data.kills = profile.data.kills + 1
 	end
 end
 
 function DataManager.RecordNight(player, night)
 	local profile = profiles[player]
-	if profile and night > profile.data.bestNight then
+	if profile and not DataManager.RecordingPaused and night > profile.data.bestNight then
 		profile.data.bestNight = night
 		publish(player)
 	end
@@ -121,7 +123,7 @@ end
 
 function DataManager.RecordWin(player)
 	local profile = profiles[player]
-	if profile then
+	if profile and not DataManager.RecordingPaused then
 		profile.data.wins = profile.data.wins + 1
 		publish(player)
 	end

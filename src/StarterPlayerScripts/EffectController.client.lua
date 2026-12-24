@@ -265,6 +265,25 @@ function handlers.Stone(data)
 	end)
 end
 
+-- Cầu phép bay thẳng tới mục tiêu rồi nổ lan.
+local SPELLS = {
+	Fire = Color3.fromRGB(255, 140, 40),
+	Arcane = Color3.fromRGB(90, 210, 255),
+}
+
+function handlers.Spell(data)
+	local color = SPELLS[data.style] or SPELLS.Fire
+	local orb = newPart(Vector3.new(1.3, 1.3, 1.3), CFrame.new(data.from), color, Enum.Material.Neon)
+	orb.Shape = Enum.PartType.Ball
+	addTrail(orb, 1.1, color, 0.25)
+	playSound("Fireball", data.from)
+	launch(orb, data.from, data.to, 80, 1, function()
+		shockwave(data.to, data.radius, color, 0.35)
+		burst(data.to, { texture = SPARKLE, color = color, count = 14, size = 1.6, speed = 14, lifetime = 0.5 })
+		playSound("FireballHit", data.to)
+	end)
+end
+
 -- Đòn cận chiến: mỗi loại vũ khí có tia lửa, bụi và tiếng riêng, nổ đúng lúc lưỡi chạm mục tiêu.
 local MELEE = {
 	Sword = { color = Color3.fromRGB(255, 226, 150), texture = SPARKLE, count = 7, size = 0.7, speed = 14, sound = "SwordHit" },
@@ -339,6 +358,59 @@ function handlers.Blessing(data)
 		})
 	end
 	playSound("Skill", data.position)
+end
+
+-- Hào quang thánh nhân: sóng vàng và cột sáng quanh Gonbal.
+function handlers.HolyAura(data)
+	shockwave(data.position, data.radius, GOLD, 0.7)
+	shockwave(data.position, data.radius * 0.6, Color3.fromRGB(255, 250, 225), 0.5)
+	for index = 0, 7 do
+		local angle = index * math.pi / 4
+		burst(data.position + Vector3.new(math.cos(angle) * data.radius * 0.7, 2, math.sin(angle) * data.radius * 0.7), {
+			texture = SPARKLE, color = GOLD, count = 10, size = 1.4, speed = 9, lifetime = 1.2,
+		})
+	end
+	playSound("Skill", data.position)
+end
+
+-- Vùng sắp hứng mưa thiên thạch: đĩa đỏ mờ trên mặt đất suốt thời gian mưa rơi.
+function handlers.MeteorStorm(data)
+	local disc = newPart(Vector3.new(0.12, data.radius * 2, data.radius * 2), CFrame.new(data.position.X, 0.2, data.position.Z) * FLAT,
+		Color3.fromRGB(255, 90, 40), Enum.Material.Neon)
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Transparency = 0.8
+	Debris:AddItem(disc, data.duration)
+	playSound("Skill", data.position)
+end
+
+-- Một viên thiên thạch lao chéo xuống, chạm đất đúng lúc server tính sát thương.
+function handlers.Meteor(data)
+	local from = data.position + Vector3.new(-22, 60, 14)
+	local rock = newPart(Vector3.new(3, 3, 3), CFrame.new(from), Color3.fromRGB(255, 120, 40), Enum.Material.Neon)
+	rock.Shape = Enum.PartType.Ball
+	addTrail(rock, 2.6, Color3.fromRGB(255, 150, 60), 0.4)
+	launch(rock, from, data.position, (data.position - from).Magnitude / data.time, 0, function()
+		shockwave(data.position, data.radius, Color3.fromRGB(255, 130, 50), 0.4)
+		burst(data.position + Vector3.new(0, 1, 0), { color = Color3.fromRGB(255, 150, 70), count = 16, size = 3.5, speed = 16, lifetime = 0.7 })
+		debris(data.position, 4, Color3.fromRGB(90, 70, 62), data.radius * 0.7, 0.7)
+		playSound("FireballHit", data.position)
+		ClientBus.Shake:Fire(0.6, data.position)
+	end)
+end
+
+-- Logard dựng trường chắn: sóng vàng và bụi đất bật lên khi khiên cắm xuống.
+function handlers.ShieldWall(data)
+	shockwave(data.position, 8, GOLD, 0.5)
+	burst(data.position + Vector3.new(0, 1, 0), { color = Color3.fromRGB(176, 156, 122), count = 12, size = 2, speed = 9, lifetime = 0.6 })
+	playSound("Skill", data.position)
+end
+
+-- Tên hoặc phép vỡ trên trường chắn, đúng lúc đạn bay tới.
+function handlers.BarrierHit(data)
+	task.delay(data.delay, function()
+		burst(data.position + Vector3.new(0, 2.5, 0), { texture = SPARKLE, color = GOLD, count = 8, size = 1, speed = 10, lifetime = 0.4 })
+		playSound("Block", data.position)
+	end)
 end
 
 function handlers.RamHit(data)

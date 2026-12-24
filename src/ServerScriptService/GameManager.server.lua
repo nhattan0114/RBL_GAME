@@ -16,6 +16,7 @@ local CastleServer = require(Modules.CastleServer)
 local CombatAI = require(Modules.CombatAI)
 local CommanderServer = require(Modules.CommanderServer)
 local DataManager = require(Modules.DataManager)
+local DebugServer = require(Modules.DebugServer)
 local EconomyManager = require(Modules.EconomyManager)
 local Effects = require(Modules.Effects)
 local MapBuilder = require(Modules.MapBuilder)
@@ -44,6 +45,9 @@ local function publish()
 	GameState:SetAttribute("TotalNights", WaveConfig.TOTAL_NIGHTS)
 	GameState:SetAttribute("TimeLeft", math.ceil(timeLeft))
 	GameState:SetAttribute("EnemiesLeft", phase == "Wave" and WaveManager.Remaining() or 0)
+	local wave, nextWaveIn = WaveManager.Progress()
+	GameState:SetAttribute("Wave", wave)
+	GameState:SetAttribute("NextWaveIn", math.ceil(nextWaveIn))
 	GameState:SetAttribute("ArmyCap", ArmyServer.Cap())
 	GameState:SetAttribute("Phase", phase)
 end
@@ -172,7 +176,9 @@ CombatAI.EnemyKilled:Connect(function(unit)
 end)
 
 CombatAI.AllyDied:Connect(function(unit)
-	if unit.owner and unit.config.cost then -- không tính chỉ huy
+	if unit.owner and unit.config.hero then
+		Effects.Notify(unit.owner, unit.config.displayName .. " đã ngã xuống, có thể triệu hồi lại", true)
+	elseif unit.owner and unit.config.cost then -- không tính chỉ huy
 		losses[unit.owner] = (losses[unit.owner] or 0) + 1
 	end
 end)
@@ -222,6 +228,7 @@ end))
 bind(Remotes.UpgradeCastle, whilePlaying(CastleServer.Upgrade))
 bind(Remotes.BuyUnit, whilePlaying(ArmyServer.Buy))
 bind(Remotes.MoveUnits, whilePlaying(ArmyServer.Move))
+bind(Remotes.FormUnits, whilePlaying(ArmyServer.Form))
 bind(Remotes.FaceUnits, whilePlaying(ArmyServer.Face))
 bind(Remotes.RallyArmy, whilePlaying(ArmyServer.Rally))
 bind(Remotes.DismissUnits, whilePlaying(function(player, models)
@@ -254,6 +261,26 @@ bind(Remotes.StartGame, function()
 	startGame()
 	return true
 end)
+
+-- Bảng Debug, chỉ có trong Studio.
+local debugRemote = DebugServer.Setup({
+	Phase = function()
+		return phase
+	end,
+	CombatNight = function()
+		return phase == "Wave" and night or night + 1
+	end,
+	CancelSpawns = WaveManager.Cancel,
+	JumpToNight = function(target)
+		WaveManager.Cancel()
+		CombatAI.ReturnHome()
+		night = target - 1
+		enterBuild(GameConfig.BUILD_TIME)
+	end,
+})
+if debugRemote then
+	bind(debugRemote, DebugServer.Handle)
+end
 
 ---------------------------------------------------------------- Người chơi
 
@@ -297,6 +324,7 @@ local function step(dt)
 	if not isPlaying() then
 		return
 	end
+	DebugServer.Step(Players:GetPlayers())
 	EconomyManager.StepIncome(dt, BuildingServer.Buildings)
 	Buffs.Step(dt)
 	CommanderServer.Step(dt)
@@ -306,13 +334,15 @@ local function step(dt)
 	CombatAI.Step(dt)
 	TowerAI.Step(dt)
 
-	if phase == "Build" then
-		timeLeft = timeLeft - dt
+	if CastleServer.Health <= 0 then -- xét cả ban ngày, vì bảng Debug gọi được địch vào ban ngày
+		finish("Lose")
+	elseif phase == "Build" then
+		if not DebugServer.FreezeDay then
+			timeLeft = timeLeft - dt
+		end
 		if timeLeft <= 0 then
 			startNight()
 		end
-	elseif CastleServer.Health <= 0 then
-		finish("Lose")
 	elseif WaveManager.Remaining() == 0 then
 		surviveNight()
 	end
@@ -327,7 +357,8 @@ RunService.Heartbeat:Connect(function(dt)
 		table.clear(requestCounts)
 	end
 	-- Bước cố định 20 lần/giây; giới hạn để không dồn bước khi server bị giật.
-	accumulator = math.min(accumulator + dt, GameConfig.AI_STEP * 4)
+	local speed = DebugServer.Speed
+	accumulator = math.min(accumulator + dt * speed, GameConfig.AI_STEP * 4 * speed)
 	local stepped = false
 	while accumulator >= GameConfig.AI_STEP do
 		accumulator = accumulator - GameConfig.AI_STEP

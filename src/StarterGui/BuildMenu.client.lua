@@ -33,11 +33,11 @@ end
 
 local shop = UI.Create("Frame", {
 	Name = "Shop", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8),
-	Size = UDim2.fromOffset(10 * (CARD_WIDTH + 6) + 10, BAR_HEIGHT + 34), BackgroundTransparency = 1, Parent = gui,
+	Size = UDim2.fromOffset(math.max(10, #BuildingConfig.Order, #UnitConfig.Order) * (CARD_WIDTH + 6) + 10, BAR_HEIGHT + 34), BackgroundTransparency = 1, Parent = gui,
 })
 local shopScale = UI.Create("UIScale", { Parent = shop })
 
-local cards = {} -- danh sách { button, price, cost, name, elite }
+local cards = {} -- danh sách { button, price, cost, name, elite, hero }
 local tabs = {}
 local activeTab = "Buildings"
 
@@ -76,9 +76,9 @@ local function createCard(bar, index, typeName, config, request)
 	})
 	UI.Label({
 		Size = UDim2.fromOffset(16, 14), Position = UDim2.fromOffset(3, 2), TextSize = 11,
-		TextColor3 = Colors.Muted, Text = tostring(index % 10), Parent = card,
+		TextColor3 = Colors.Muted, Text = index == 11 and "-" or tostring(index % 10), Parent = card,
 	})
-	table.insert(cards, { button = card, price = price, cost = cost, name = typeName, elite = config.elite })
+	table.insert(cards, { button = card, price = price, cost = cost, name = typeName, elite = config.elite, hero = config.hero })
 end
 
 local function createTab(name, label, offset, names, types, request)
@@ -104,8 +104,9 @@ local function createTab(name, label, offset, names, types, request)
 	end
 end
 
-createTab("Buildings", "🏰 Công trình [B]", -154, BuildingConfig.Order, BuildingConfig.Types, ClientBus.BuildRequested)
-createTab("Units", "⚔️ Quân lính [B]", 4, UnitConfig.Order, UnitConfig.Types, ClientBus.UnitRequested)
+createTab("Buildings", "🏰 Công trình [B]", -233, BuildingConfig.Order, BuildingConfig.Types, ClientBus.BuildRequested)
+createTab("Units", "⚔️ Quân lính [B]", -75, UnitConfig.Order, UnitConfig.Types, ClientBus.UnitRequested)
+createTab("Heroes", "🦸 Anh hùng [N]", 83, UnitConfig.HeroOrder, UnitConfig.Types, ClientBus.UnitRequested)
 showTab("Buildings")
 
 ---------------------------------------------------------------- Chỉ huy
@@ -127,23 +128,37 @@ local commanderUpgrade = wideButton(50, Colors.Good, function()
 	Remotes.UpgradeCommander:FireServer()
 end)
 local skillButtons = {}
-for index, name in ipairs(GameConfig.SkillOrder) do
-	skillButtons[name] = wideButton(50 + index * 36, Colors.Accent, function()
+-- Kỹ năng cần chỉ điểm thì vào chế độ chọn nơi thi triển, còn lại dùng ngay.
+local function requestSkill(name)
+	if GameConfig.Skills[name].targeted then
+		ClientBus.OrderRequested:Fire(name)
+	else
 		Remotes.UseSkill:FireServer(name)
+	end
+end
+local HERO_NAMES = { Paladin = "Gonbal", Archmage = "Bát Vòng", Shieldbearer = "Logard" } -- tên ngắn cho vừa nút
+local skillOrder = table.clone(GameConfig.SkillOrder)
+for _, name in ipairs(GameConfig.HeroSkillOrder) do
+	table.insert(skillOrder, name)
+end
+for index, name in ipairs(skillOrder) do
+	skillButtons[name] = wideButton(50 + index * 36, Colors.Accent, function()
+		requestSkill(name)
 	end)
 end
-local moveButton = wideButton(158, Colors.Card, function()
+local belowSkills = 86 + #skillOrder * 36
+local moveButton = wideButton(belowSkills, Colors.Card, function()
 	ClientBus.OrderRequested:Fire("Commander")
 end)
 moveButton.Text = "Điều chỉ huy [C]"
-local rallyButton = wideButton(194, Colors.Card, function()
+local rallyButton = wideButton(belowSkills + 36, Colors.Card, function()
 	ClientBus.OrderRequested:Fire("Rally")
 end)
 rallyButton.Text = "Tập hợp quân [T]"
 UI.Panel({
 	Name = "CommanderPanel", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, PANEL_BOTTOM),
-	Size = UDim2.fromOffset(206, 236), Parent = gui,
-}, { commanderTitle, armyLabel, commanderUpgrade, skillButtons.Faith, skillButtons.Blessing, moveButton, rallyButton })
+	Size = UDim2.fromOffset(206, belowSkills + 78), Parent = gui,
+}, { commanderTitle, armyLabel, commanderUpgrade, skillButtons.Faith, skillButtons.Blessing, skillButtons.HolyAura, skillButtons.Meteor, skillButtons.ShieldWall, moveButton, rallyButton })
 
 local function refreshCommander()
 	local now = workspace:GetServerTimeNow()
@@ -158,9 +173,13 @@ local function refreshCommander()
 	for name, button in pairs(skillButtons) do
 		local skill = GameConfig.Skills[name]
 		local left = math.ceil((player:GetAttribute(name .. "ReadyAt") or 0) - now)
-		local suffix = left > 0 and "còn " .. left .. "s" or "hồi " .. round(GameConfig.SkillCooldown(name, level)) .. "s"
+		local ready = dead <= 0
+		if skill.hero then
+			ready = player:GetAttribute("Has" .. skill.hero) == true
+		end
+		local suffix = skill.hero and not ready and "cần " .. HERO_NAMES[skill.hero] or left > 0 and "còn " .. left .. "s" or "hồi " .. round(GameConfig.SkillCooldown(name, level)) .. "s"
 		button.Text = skill.icon .. " " .. skill.displayName .. " [" .. skill.key .. "] · " .. suffix
-		button.BackgroundColor3 = left <= 0 and dead <= 0 and Colors.Accent or Colors.Card
+		button.BackgroundColor3 = left <= 0 and ready and Colors.Accent or Colors.Card
 	end
 end
 
@@ -204,15 +223,35 @@ local sellButton = UI.Button({
 		Remotes.SellBuilding:FireServer(selected)
 	end
 end)
+-- Chọn đội hình, chỉ hiện khi đang chọn nhiều lính.
+local INFO_HEIGHT, FORMATION_ROW = 296, 36
+local formationButtons = {}
+local function setFormation(name)
+	ClientBus.Formation = name
+	for other, button in pairs(formationButtons) do
+		button.BackgroundColor3 = other == name and Colors.Accent or Colors.Card
+	end
+	ClientBus.FormationRequested:Fire(name)
+end
+for index, name in ipairs(GameConfig.FormationOrder) do
+	local config = GameConfig.Formations[name]
+	formationButtons[name] = UI.Button({
+		Name = "Formation" .. name, Size = UDim2.new(0.5, -15, 0, 30), Position = UDim2.new((index - 1) / 2, index == 1 and 12 or 3, 0, 292),
+		TextSize = 13, BackgroundColor3 = name == ClientBus.Formation and Colors.Accent or Colors.Card,
+		Text = config.icon .. " " .. config.displayName .. " [K]",
+	}, function()
+		setFormation(name)
+	end)
+end
 local info = UI.Panel({
 	Name = "SelectionInfo", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, PANEL_BOTTOM),
-	Size = UDim2.fromOffset(264, 296), Visible = false, Parent = gui,
-}, { infoTitle, infoBody, upgradeButtons[1], upgradeButtons[2], sellButton })
+	Size = UDim2.fromOffset(264, INFO_HEIGHT), Visible = false, Parent = gui,
+}, { infoTitle, infoBody, upgradeButtons[1], upgradeButtons[2], sellButton, formationButtons.Square, formationButtons.Triangle })
 
 local BUILDING_STATS = {
 	{ "damage", "Sát thương", tostring }, { "range", "Tầm bắn", tostring }, { "interval", "Giây mỗi phát", tostring },
 	{ "splash", "Bán kính nổ", tostring },
-	{ "income", "Vàng mỗi 10 giây", tostring }, { "housing", "Giới hạn lính cộng thêm", tostring }, { "damageBonus", "Sát thương lính", percent },
+	{ "income", "Vàng mỗi " .. BuildingConfig.Types.House.incomeInterval .. " giây", tostring }, { "housing", "Giới hạn lính cộng thêm", tostring }, { "damageBonus", "Sát thương lính", percent },
 	{ "healthBonus", "Máu lính", percent }, { "attackSpeed", "Tốc độ đánh", percent },
 }
 
@@ -286,12 +325,16 @@ local function describeSquad()
 	if #squad == 1 then
 		local config = UnitConfig.Types[squad[1]:GetAttribute("UnitType")]
 		infoTitle.Text = config.icon .. " " .. config.displayName
-		infoBody.Text = table.concat({
+		local lines = {
 			healthLine(squad[1]),
 			"Sát thương gốc: " .. config.damage,
 			"Tầm đánh: " .. config.range,
-			config.description or "Vòng sáng là phạm vi của Ban Phước.",
-		}, "\n")
+		}
+		if config.mana then
+			table.insert(lines, "Mana: " .. (squad[1]:GetAttribute("Mana") or 0) .. " / " .. config.mana.max)
+		end
+		table.insert(lines, config.description or "Vòng sáng là phạm vi của Ban Phước.")
+		infoBody.Text = table.concat(lines, "\n")
 	else
 		-- Đếm theo loại, đúng thứ tự cửa hàng.
 		local counts = {}
@@ -302,6 +345,11 @@ local function describeSquad()
 		local lines = {}
 		if counts.Commander then
 			table.insert(lines, "👑 Chỉ Huy")
+		end
+		for _, name in ipairs(UnitConfig.HeroOrder) do
+			if counts[name] then
+				table.insert(lines, UnitConfig.Types[name].icon .. " " .. UnitConfig.Types[name].displayName)
+			end
 		end
 		for _, name in ipairs(UnitConfig.Order) do
 			if counts[name] then
@@ -323,6 +371,10 @@ end
 
 function refreshInfo()
 	info.Visible = selected ~= nil or #squad > 0
+	info.Size = UDim2.fromOffset(264, INFO_HEIGHT + (#squad > 1 and FORMATION_ROW or 0))
+	for _, button in pairs(formationButtons) do
+		button.Visible = #squad > 1
+	end
 	upgradeButtons[1].Visible = false
 	upgradeButtons[2].Visible = false
 	table.clear(choices)
@@ -358,16 +410,23 @@ local function refreshCards()
 	for _, card in ipairs(cards) do
 		local locked = card.elite and not eliteOpen
 		card.price.Text = locked and "🔒 Cấp " .. GameConfig.ELITE_CASTLE_LEVEL or tostring(card.cost)
+		if card.hero then
+			locked = player:GetAttribute("Has" .. card.name) == true
+			card.price.Text = locked and "Đã có" or tostring(card.cost)
+		end
 		card.price.TextColor3 = not locked and gold.Value >= card.cost and Colors.Gold or Colors.Bad
 	end
 	refreshInfo()
 end
 gold:GetPropertyChangedSignal("Value"):Connect(refreshCards)
 keep:GetAttributeChangedSignal("Level"):Connect(refreshCards)
+for _, name in ipairs(UnitConfig.HeroOrder) do
+	player:GetAttributeChangedSignal("Has" .. name):Connect(refreshCards)
+end
 
 -- Nhắc cách điều khiển khi đang chọn lính.
 local function refreshHint()
-	hint.Text = #squad > 0 and "Chuột phải: tới đây · giữ chuột phải rồi kéo: chọn hướng nhìn · R: xoay 45° · X: bỏ chọn" or ""
+	hint.Text = #squad > 0 and "Chuột phải: tới đây · giữ chuột phải rồi kéo: chọn hướng nhìn · R: xoay 45° · K: đổi đội hình · X: bỏ chọn" or ""
 end
 ClientBus.SelectionChanged:Connect(refreshHint)
 
@@ -376,6 +435,7 @@ local ORDER_HINTS = {
 	Rally = "Chọn nơi tập hợp toàn quân",
 	Unit = "Chọn vị trí đóng quân mới",
 	Face = "Chọn hướng cho lính quay mặt về",
+	Meteor = "Chọn nơi thiên thạch rơi xuống",
 }
 
 ClientBus.ModeChanged:Connect(function(mode, name)
@@ -400,6 +460,7 @@ end)
 local NUMBER_KEYS = {
 	Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five,
 	Enum.KeyCode.Six, Enum.KeyCode.Seven, Enum.KeyCode.Eight, Enum.KeyCode.Nine, Enum.KeyCode.Zero,
+	Enum.KeyCode.Minus,
 }
 
 UserInputService.InputBegan:Connect(function(input, processed)
@@ -408,6 +469,16 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if input.KeyCode == Enum.KeyCode.B then
 		showTab(activeTab == "Buildings" and "Units" or "Buildings")
+	elseif input.KeyCode == Enum.KeyCode.N then
+		showTab("Heroes")
+	elseif input.KeyCode == Enum.KeyCode.Z then
+		Remotes.UseSkill:FireServer("HolyAura")
+	elseif input.KeyCode == Enum.KeyCode.Y then
+		Remotes.UseSkill:FireServer("ShieldWall")
+	elseif input.KeyCode == Enum.KeyCode.M then
+		requestSkill("Meteor")
+	elseif input.KeyCode == Enum.KeyCode.K then
+		setFormation(ClientBus.Formation == "Square" and "Triangle" or "Square")
 	elseif input.KeyCode == Enum.KeyCode.G then
 		Remotes.UseSkill:FireServer("Faith")
 	elseif input.KeyCode == Enum.KeyCode.F then

@@ -50,14 +50,16 @@ local function applyLevel(building, level, branch)
 	AssetFactory.ApplyLevel(building.model, level)
 end
 
--- Tường gồm 4 nhánh "ArmN/E/S/W". Chỉ hiện nhánh nối với tường, cổng, tháp bên cạnh để hàng tường liền mạch.
+-- Hai kiểu chi tiết theo 4 phía N/E/S/W, thay đổi theo ô bên cạnh:
+-- "Arm" (chân tháp gỗ) chỉ hiện ở phía nối với tường, cổng, tháp để hàng tường liền mạch;
+-- "Rail" (lan can tường) chỉ hiện ở phía hở, để mặt tường thông nhau cho cung thủ đứng.
 local ARMS = {
-	{ name = "ArmN", x = 0, z = -1, opposite = "ArmS" }, { name = "ArmE", x = 1, z = 0, opposite = "ArmW" },
-	{ name = "ArmS", x = 0, z = 1, opposite = "ArmN" }, { name = "ArmW", x = -1, z = 0, opposite = "ArmE" },
+	{ name = "ArmN", rail = "RailN", x = 0, z = -1, opposite = "ArmS" }, { name = "ArmE", rail = "RailE", x = 1, z = 0, opposite = "ArmW" },
+	{ name = "ArmS", rail = "RailS", x = 0, z = 1, opposite = "ArmN" }, { name = "ArmW", rail = "RailW", x = -1, z = 0, opposite = "ArmE" },
 }
 
 local function refreshArms(building)
-	if not building.arms then
+	if not building.arms and not building.rails then
 		return
 	end
 	local cell, shown, count = building.cells[1], {}, 0
@@ -67,6 +69,12 @@ local function refreshArms(building)
 			shown[arm.name] = true
 			count = count + 1
 		end
+	end
+	if building.rails then
+		for _, arm in ipairs(ARMS) do
+			building.rails[arm.rail].Parent = not shown[arm.name] and building.model or nil
+		end
+		return
 	end
 	if count == 0 then -- đứng một mình: theo hướng người chơi xoay
 		shown[building.rotation % 2 == 0 and "ArmE" or "ArmN"] = true
@@ -107,15 +115,20 @@ local function createModel(building)
 	model:SetAttribute("OwnerId", building.owner and building.owner.UserId or 0)
 	model:SetAttribute("Invested", building.invested)
 	applyLevel(building, 1)
-	building.arms = nil
+	building.arms, building.rails = nil, nil
 	if model:FindFirstChild("ArmN") then
 		building.arms = {}
 		for _, arm in ipairs(ARMS) do
 			building.arms[arm.name] = model[arm.name]
 		end
+	elseif model:FindFirstChild("RailN") then
+		building.rails = {}
+		for _, arm in ipairs(ARMS) do
+			building.rails[arm.rail] = model[arm.rail]
+		end
 	end
 	-- Công trình có nhánh tự xếp theo ô bên cạnh nên không xoay cả khối.
-	local turn = building.arms and 0 or building.rotation
+	local turn = (building.arms or building.rails) and 0 or building.rotation
 	model:PivotTo(CFrame.new(building.position) * CFrame.Angles(0, math.rad(90 * turn), 0))
 	refreshArms(building)
 	model.Parent = workspace.Buildings
@@ -193,6 +206,12 @@ function BuildingServer.GetBlocker(cx, cz, team)
 		return nil
 	end
 	return building
+end
+
+-- Độ cao mặt tường ở ô này, nil nếu không có tường đứng lên được.
+function BuildingServer.GetWallTop(cx, cz)
+	local building = cells[GridUtil.Key(cx, cz)]
+	return building and building.config.walkHeight
 end
 
 function BuildingServer.FromModel(model)

@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local GameConfig = require(ReplicatedStorage.Configs.GameConfig)
 local UnitConfig = require(ReplicatedStorage.Configs.UnitConfig)
 
 local enemies = workspace:WaitForChild("Enemies")
@@ -49,6 +50,107 @@ local function attachHealthBar(model, height, color, width)
 	model:GetAttributeChangedSignal("MaxHealth"):Connect(refresh)
 	refresh()
 	billboard.Parent = model
+end
+
+-- Vạch mana mỏng ngay dưới thanh máu, chỉ hiện khi chưa đầy.
+local function attachManaBar(model, height, max)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "ManaBar"
+	billboard.Size = UDim2.fromOffset(40, 4)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, height + 0.7, 0)
+	billboard.AlwaysOnTop = true
+	billboard.MaxDistance = 320
+	billboard.Adornee = model.PrimaryPart
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = Color3.fromRGB(90, 200, 255)
+	fill.BorderSizePixel = 0
+	fill.Parent = billboard
+	local function refresh()
+		local ratio = math.clamp((model:GetAttribute("Mana") or max) / max, 0, 1)
+		billboard.Enabled = ratio < 1
+		fill.Size = UDim2.fromScale(ratio, 1)
+	end
+	model:GetAttributeChangedSignal("Mana"):Connect(refresh)
+	refresh()
+	billboard.Parent = model
+end
+
+-- Vùng hào quang mờ trên mặt đất, đi theo anh hùng.
+local function addAura(model, aura)
+	local radius = aura.radius * GameConfig.RANGE_UNIT
+	local disc = Instance.new("Part")
+	disc.Name = "AuraDisc"
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Size = Vector3.new(0.1, radius * 2, radius * 2)
+	disc.Anchored = true
+	disc.CanCollide = false
+	disc.CanQuery = false
+	disc.CanTouch = false
+	disc.CastShadow = false
+	disc.Material = Enum.Material.Neon
+	disc.Color = aura.color
+	disc.Parent = model
+	return disc
+end
+
+-- Viền vàng quanh đơn vị đang bất tử.
+local function watchInvulnerable(model)
+	local glow
+	model:GetAttributeChangedSignal("Invulnerable"):Connect(function()
+		if glow then
+			glow:Destroy()
+			glow = nil
+		end
+		if model:GetAttribute("Invulnerable") then
+			glow = Instance.new("Highlight")
+			glow.Name = "HolyGlow"
+			glow.FillColor = Color3.fromRGB(255, 220, 110)
+			glow.OutlineColor = Color3.fromRGB(255, 245, 200)
+			glow.FillTransparency = 0.5
+			glow.Parent = model
+		end
+	end)
+end
+
+-- Trường chắn phát sáng trước mặt khiên hiệp sĩ, đi và xoay theo anh hùng.
+local BARRIER_HEIGHT = 9
+
+local function watchBarrier(unit)
+	local skill = GameConfig.Skills.ShieldWall
+	local width = skill.width * GameConfig.RANGE_UNIT
+	local function panel(size, offset, transparency)
+		local part = Instance.new("Part")
+		part.Name = "BarrierPanel"
+		part.Size = size
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Material = Enum.Material.Neon
+		part.Color = Color3.fromRGB(255, 200, 100)
+		part.Transparency = transparency
+		part.Parent = unit.model
+		return { part = part, offset = CFrame.new(0, 0, -skill.offset * GameConfig.RANGE_UNIT) * CFrame.new(offset), transparency = transparency }
+	end
+	local function refresh()
+		for _, entry in ipairs(unit.barrier or {}) do
+			entry.part:Destroy()
+		end
+		unit.barrier = nil
+		if unit.model:GetAttribute("Barrier") then
+			local middle = BARRIER_HEIGHT / 2
+			unit.barrier = {
+				panel(Vector3.new(width, BARRIER_HEIGHT, 0.12), Vector3.new(0, middle, 0), 0.8),
+				panel(Vector3.new(width, 0.25, 0.3), Vector3.new(0, BARRIER_HEIGHT, 0), 0.2),
+				panel(Vector3.new(width, 0.25, 0.3), Vector3.new(0, 0.2, 0), 0.2),
+				panel(Vector3.new(0.25, BARRIER_HEIGHT, 0.3), Vector3.new(-width / 2, middle, 0), 0.2),
+				panel(Vector3.new(0.25, BARRIER_HEIGHT, 0.3), Vector3.new(width / 2, middle, 0), 0.2),
+			}
+		end
+	end
+	unit.model:GetAttributeChangedSignal("Barrier"):Connect(refresh)
+	refresh()
 end
 
 ---------------------------------------------------------------- Đơn vị
@@ -109,6 +211,8 @@ local function track(model)
 		isRider = config.look.horse,
 		weapon = config.look.weapon,
 		speed = config.speed,
+		hover = config.look.hover,
+		aura = config.aura and addAura(model, config.aura),
 		scale = config.look.scale or (config.look.horse and 1.6 or 1),
 	}
 	for _, joint in ipairs(model:GetDescendants()) do
@@ -120,7 +224,14 @@ local function track(model)
 	model:GetAttributeChangedSignal("AttackCount"):Connect(function()
 		unit.attackAt = os.clock()
 	end)
-	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.boss and 150) or ((config.siege or typeName == "Commander") and 64 or 40))
+	attachHealthBar(model, model:GetAttribute("Height") or 6, BAR_COLORS[team], (config.boss and 150) or ((config.siege or config.hero or typeName == "Commander") and 64 or 40))
+	if config.mana then
+		attachManaBar(model, model:GetAttribute("Height") or 6, config.mana.max)
+	end
+	watchInvulnerable(model)
+	if typeName == GameConfig.Skills.ShieldWall.hero then
+		watchBarrier(unit)
+	end
 	tracked[model] = unit
 end
 
@@ -172,6 +283,21 @@ local function animate(unit, dt, now)
 	local swing = math.sin(unit.phase) * 0.7 * unit.walk
 	local bob = unit.isRam and 0 or math.abs(math.cos(unit.phase)) * 0.25 * unit.walk * unit.scale
 
+	if unit.hover then -- lơ lửng trên mặt đất
+		bob = 0.7 + math.sin(now * 2) * 0.25
+		swing = swing * 0.3
+	end
+	if unit.aura then
+		local here = unit.visual.Position
+		unit.aura.CFrame = CFrame.new(here.X, 0.15, here.Z) * CFrame.Angles(0, 0, math.rad(90))
+		unit.aura.Transparency = 0.93 + math.sin(now * 2.5) * 0.02
+	end
+
+	for _, entry in ipairs(unit.barrier or {}) do
+		entry.part.CFrame = unit.visual * entry.offset
+		entry.part.Transparency = entry.transparency + math.sin(now * 5) * 0.05
+	end
+
 	-- attack chạy 0 -> 1 trong thời gian ra đòn.
 	local attack = math.clamp((now - unit.attackAt) / unit.duration, 0, 1)
 	local strike = math.sin(attack * math.pi)
@@ -184,7 +310,7 @@ local function animate(unit, dt, now)
 
 	local smoothing = target:Inverse() * unit.visual
 	-- Nhún người về trước theo đòn đánh cận chiến.
-	local lunge = unit.weapon ~= "Bow" and not unit.isRam and strike * 0.35 * unit.scale or 0
+	local lunge = unit.weapon ~= "Bow" and unit.weapon ~= "Staff" and not unit.isRam and strike * 0.35 * unit.scale or 0
 	unit.joints.BodyJoint.C0 = smoothing * unit.base.BodyJoint * CFrame.new(0, bob, -lunge)
 	if unit.isRam then
 		setJoint(unit, "RightArmJoint", CFrame.new(0, 0, -2.5 * strike))
@@ -205,6 +331,12 @@ local function animate(unit, dt, now)
 		if unit.nocked then
 			unit.nocked.Transparency = draw > 0.4 and 0 or 1
 		end
+	elseif unit.weapon == "Staff" then
+		-- Trượng luôn dựng đứng, giơ lên khi niệm; tay trái đẩy phép ra trước.
+		local lift = armSwing * 0.3 + stance * 0.4 + strike * 0.9
+		setJoint(unit, "RightArmJoint", CFrame.Angles(lift, 0, 0))
+		setJoint(unit, "WeaponJoint", CFrame.Angles(-lift, 0, 0))
+		setJoint(unit, "LeftArmJoint", CFrame.Angles(armSwing * 0.5 + stance * 0.8 + strike * 0.8, 0, 0))
 	elseif unit.weapon == "Sword" or unit.weapon == "Club" then
 		local arm, blade = slash(attack)
 		setJoint(unit, "RightArmJoint", CFrame.Angles(-armSwing * 0.4 + ease(0.1, arm, stance), 0, 0))
@@ -251,7 +383,7 @@ end
 local function friendlyPositions()
 	local positions = {}
 	for _, model in ipairs(allies:GetChildren()) do
-		if model.PrimaryPart then
+		if model.PrimaryPart and model.PrimaryPart.Position.Y < 1 then -- cung thủ trên tường không làm cổng mở
 			table.insert(positions, model.PrimaryPart.Position)
 		end
 	end

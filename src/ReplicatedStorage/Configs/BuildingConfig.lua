@@ -2,6 +2,7 @@
 -- levels[1].cost là giá xây, levels[n].cost là giá nâng lên cấp n.
 -- branches: hai nhánh để chọn ở cấp 4, mỗi nhánh có thông số cấp 4 và 5.
 -- upgradesTo / replaces: bản gỗ nâng thành bản đá (trả phần giá chênh lệch).
+-- walkHeight: độ cao mặt tường (studs) cho cung thủ đứng; mỗi đoạn tường dày và rộng 5 studs.
 -- size: số ô mỗi cạnh; blocks: có chặn đường địch hay không; maxCount: giới hạn toàn bản đồ.
 local BuildingConfig = {}
 
@@ -13,14 +14,14 @@ BuildingConfig.Order = {
 BuildingConfig.Types = {
 	WoodWall = {
 		displayName = "Tường Gỗ", icon = "🚧",
-		description = "Hàng cọc nhọn chặn đường địch. Nâng được thành tường đá.",
-		size = 1, blocks = true, upgradesTo = "StoneWall",
+		description = "Tường cọc dày chặn đường địch, cung thủ đứng lên được. Nâng được thành tường đá.",
+		size = 1, blocks = true, walkHeight = 5, upgradesTo = "StoneWall",
 		levels = { { cost = 8, health = 400 } },
 	},
 	StoneWall = {
 		displayName = "Tường Đá", icon = "🧱",
-		description = "Bền gấp đôi tường gỗ. Đặt đè lên tường gỗ để nâng cấp.",
-		size = 1, blocks = true, replaces = "WoodWall",
+		description = "Bền gấp đôi tường gỗ, cung thủ đứng lên được. Đặt đè lên tường gỗ để nâng cấp.",
+		size = 1, blocks = true, walkHeight = 5.6, replaces = "WoodWall",
 		levels = { { cost = 20, health = 800 } },
 	},
 	WoodGate = {
@@ -62,7 +63,7 @@ BuildingConfig.Types = {
 	House = {
 		displayName = "Nhà Dân", icon = "🏠",
 		description = "Sinh vàng và tăng giới hạn quân số. Tối đa 10 nhà.",
-		size = 2, blocks = true, incomeInterval = 10, maxCount = 10,
+		size = 2, blocks = true, incomeInterval = 15, maxCount = 10,
 		levels = {
 			{ cost = 80, health = 220, income = 6, housing = 1 },
 			{ cost = 100, health = 340, income = 8, housing = 2 },
